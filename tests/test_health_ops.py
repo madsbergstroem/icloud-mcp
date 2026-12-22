@@ -220,6 +220,11 @@ EXPORT_XML = """<?xml version="1.0" encoding="UTF-8"?>
  <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-01-10 01:00:00 +0100" endDate="2026-01-10 04:00:00 +0100" value="HKCategoryValueSleepAnalysisAsleepCore"/>
  <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-01-10 04:00:00 +0100" endDate="2026-01-10 05:00:00 +0100" value="HKCategoryValueSleepAnalysisAsleepDeep"/>
  <Record type="HKQuantityTypeIdentifierDietaryWater" sourceName="App" unit="mL" startDate="2026-01-10 10:00:00 +0100" endDate="2026-01-10 10:00:00 +0100" value="250"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeRunning" sourceName="Watch" duration="30.5" durationUnit="min" totalEnergyBurned="320.5" totalEnergyBurnedUnit="kcal" totalDistance="5.02" totalDistanceUnit="km" startDate="2026-01-10 07:00:00 +0100" endDate="2026-01-10 07:30:30 +0100"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeCycling" sourceName="Phone" duration="3600" durationUnit="sec" startDate="2026-01-12 18:00:00 +0100" endDate="2026-01-12 19:00:00 +0100">
+  <WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" startDate="2026-01-12 18:00:00 +0100" endDate="2026-01-12 19:00:00 +0100" sum="450.25" unit="kcal"/>
+  <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceCycling" startDate="2026-01-12 18:00:00 +0100" endDate="2026-01-12 19:00:00 +0100" sum="20.5" unit="km"/>
+ </Workout>
 </HealthData>
 """
 
@@ -244,3 +249,46 @@ def test_full_export_import_does_not_double_count_sources(env):
     # a newer iPhone export still wins inside its own window
     write(env, "health-20260921-100000.txt", export("2026-09-21T10:00:00+02:00", [("Steps grouped=hour", hourly("2026-09-21", [0, 7]))]))
     assert run(env, "health_summary", {"start": "2026-09-21"})["days"][0]["steps"]["total"] == 7
+
+
+def _import(env):
+    import zipfile
+    z = env["tmp"] / "export.zip"
+    with zipfile.ZipFile(z, "w") as f:
+        f.writestr("apple_health_export/export.xml", EXPORT_XML)
+    e = {**os.environ, "ICLOUD_HEALTH_DIR": str(env["dir"]), "ICLOUD_HEALTH_DB": str(env["db"])}
+    p = subprocess.run([PY, "-I", str(SCRIPT), "import", str(z)], capture_output=True, text=True, env=e, timeout=60)
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout)
+
+
+def test_workouts_from_the_full_export_are_kept_and_listed(env):
+    got = _import(env)
+    assert got["workouts"] == 2
+    all_ = run(env, "health_workouts", {})
+    assert all_["count"] == 2 and all_["total_matching"] == 2
+    cycling, running = all_["workouts"]                       # newest first
+    assert cycling["activity"] == "Cycling" and cycling["start"] == "2026-01-12T18:00"
+    assert cycling["duration_minutes"] == 60.0                 # 3600 sec on the element, converted
+    assert cycling["energy"] == 450.25 and cycling["energy_unit"] == "kcal"   # from the WorkoutStatistics child
+    assert cycling["distance"] == 20.5 and cycling["distance_unit"] == "km"
+    assert running["activity"] == "Running" and running["duration_minutes"] == 30.5
+    assert running["energy"] == 320.5 and running["distance"] == 5.02 and running["source"] == "Watch"
+    # filters: activity substring ignores case, the range bounds by the workout's day, the limit trims but reports the total
+    assert [w["activity"] for w in run(env, "health_workouts", {"activity": "run"})["workouts"]] == ["Running"]
+    assert [w["activity"] for w in run(env, "health_workouts", {"start": "2026-01-11"})["workouts"]] == ["Cycling"]
+    assert run(env, "health_workouts", {"end": "2026-01-11"})["total_matching"] == 1
+    limited = run(env, "health_workouts", {"limit": 1})
+    assert limited["count"] == 1 and limited["total_matching"] == 2
+    # importing the same export again replaces, never duplicates
+    _import(env)
+    assert run(env, "health_workouts", {})["total_matching"] == 2
+    run(env, "health_workouts", {"start": "10 January"}, ok=False)
+    run(env, "health_workouts", {"start": "2026-01-12", "end": "2026-01-10"}, ok=False)
+
+
+def test_workouts_are_empty_until_a_full_export_is_imported(env):
+    write(env, "health-20260910-120000.txt", export("2026-09-10T12:00:00+02:00", [
+        ("Steps grouped=hour", hourly("2026-09-10", [5]))]))
+    got = run(env, "health_workouts", {})
+    assert got["workouts"] == [] and got["total_matching"] == 0     # the shortcut's exports carry no workouts

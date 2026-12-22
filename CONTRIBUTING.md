@@ -14,11 +14,26 @@ enforces most of them; this page says what they are before a failing check does.
 ## Privacy: nothing personal in the repository
 
 The privacy check refuses private network addresses (192.168.x, 10.x, 172.16-31.x), home-folder paths (`/Users/<name>`,
-`/home/<name>`), common secret formats, precise map coordinates (5 or more decimals), and commits whose author is not a
-GitHub noreply address.
+`/home/<name>`), common secret formats, precise map coordinates (5 or more decimals), personal data (names, addresses,
+mail addresses, phone numbers, IBANs) in text and inside images — embedded text plus OCR — and commits whose author
+is not a GitHub noreply address. An image the check cannot OCR fails it wherever the gate is required
+(the pre-push hook and CI set `PRIVACY_OCR_REQUIRED=1`); a plain local run without an OCR engine prints a note
+per image instead, so the gap is visible rather than silent either way.
 
 - Use made-up values from `example.org`, `example.com` or `example.net` in tests, docs and descriptions. Never a real
   address, name, phone number or place, including your own.
+- Whose data counts as personal is a denylist that never lives in this repository: CI reads it from the
+  `PRIVACY_DENYLIST` secret; locally the check reads `dev/privacy-denylist.local.txt` (gitignored, one literal entry
+  per line). Never commit the denylist itself — the check refuses a tracked copy, because the list is the data.
+- **Synthetic fixtures only.** Images, screenshots and test fixtures are generated from seeded demo data
+  (`dev/make_icons.py`, `dev/readme_art.py`). Never commit a screenshot or export of a real app, photo library or
+  account — not even cropped, blurred or renamed. A pushed file cannot be fully unpublished; the gate exists because
+  cleanup afterwards cannot undo a push.
+- Run the gate before CI does: `git config core.hooksPath dev/hooks` installs a pre-push hook that runs the same
+  check, and `python dev/privacy_check.py --self-test` proves the gate still catches its planted (fake) canary in a
+  text file and in an image. The image scan needs an OCR engine: tesseract (`apt install tesseract-ocr`,
+  `brew install tesseract`), or a rapidocr venv at `~/.cache/privacy-ocr-venv` (`python3 -m venv
+  ~/.cache/privacy-ocr-venv`, then `~/.cache/privacy-ocr-venv/bin/pip install rapidocr-onnxruntime`).
 - A line that deliberately holds a generic look-alike (an obviously fake LAN address in a test) may carry `privacy-ok`.
 - Commit with your GitHub noreply address (`<id>+<user>@users.noreply.github.com`), set per repository with
   `git config user.email`. A rebase records the committer from your config too.

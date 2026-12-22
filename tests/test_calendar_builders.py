@@ -165,7 +165,7 @@ def test_by_href_is_one_get_and_a_miss_is_none():
                 raise caldav.error.NotFoundError("404")
             return _Obj("abc@icloud-mcp", href)
     from icloud_mcp.cal import CalendarService
-    assert CalendarService._by_href(Cal(), "abc@icloud-mcp").url.endswith("/ABC/abc@icloud-mcp.ics") and len(gets) == 1
+    assert CalendarService._by_href(Cal(), "abc@icloud-mcp").url.endswith("/ABC/abc@icloud-mcp.ics") and len(gets) == 1  # privacy-ok: fake calendar server id
     assert CalendarService._by_href(Cal(), "gone") is None and len(gets) == 2
 
 

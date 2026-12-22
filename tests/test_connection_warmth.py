@@ -347,8 +347,10 @@ def test_request_counts_per_calendar_operation(dav):
     assert [m for m, *_ in server.log] == ["REPORT", "REPORT", "PUT", "GET"]            # get_event: one GET
     server.log.clear()
     svc.update_event(made["uid"], summary="Dentist (moved)")
-    svc.delete_event(made["uid"])
-    assert [m for m, *_ in server.log] == ["GET", "PUT", "GET", "DELETE"]              # create + update + delete: 7 in all
+    preview = svc.delete_event(made["uid"])
+    assert preview["deleted"] is False
+    svc.delete_event(made["uid"], confirm_token=preview["confirm_token"])
+    assert [m for m, *_ in server.log] == ["GET", "PUT", "GET", "GET", "DELETE"]        # update, then the delete's preview read and its own read + DELETE
     assert server.events["home"] == {}
 
 

@@ -129,7 +129,7 @@ class Today extends HTMLElement {
       + this.notices()
       + this.chips()
       + (d.waiting.length ? section(label, `<span class="num">${f === "all" ? d.waiting.length : `${shown.length} of ${d.waiting.length}`}</span>`)
-        + (shown.length ? `<ion-list class="inset">${items}</ion-list>`
+        + (shown.length ? `<ion-list class="inset" aria-label="Requests waiting for your approval">${items}</ion-list>`
           : `<div class="empty">Nothing waits here any more. <ion-button size="small" fill="clear" data-chip="all">Show all</ion-button></div>`) : "")
       + (taken ? section("Taken back by your assistant") + `<ion-list class="inset">${taken}</ion-list>` : "")
       + (sent ? section("Sent today") + `<ion-list class="inset">${sent}</ion-list>` : "");

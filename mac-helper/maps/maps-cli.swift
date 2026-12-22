@@ -89,7 +89,86 @@ func placeJSON(_ item: MKMapItem, query: String? = nil) -> [String: Any] {
     if let cat = item.pointOfInterestCategory { out["category"] = cat.rawValue.replacingOccurrences(of: "MKPOICategory", with: "") }
     if let phone = item.phoneNumber, !phone.isEmpty { out["phone"] = phone }
     if let url = item.url { out["url"] = url.absoluteString }
+    if let hours = openingHours(item) {
+        out["opening_hours"] = hours.days
+        out["open_now"] = hours.openNow
+    }
     return out
+}
+
+// MARK: - Opening hours
+//
+// MapKit has no public opening-hours property (checked against the macOS 27 SDK: MKMapItem.h and the MapKit
+// swiftinterface expose name, phone, url, category and time zone, nothing about hours). The hours Apple Maps
+// itself shows are nevertheless carried on the map item's underlying place data, as a `businessHours` value
+// whose normalised form is one entry per weekday (1 = Sunday, as in Calendar) with intervals in seconds from
+// local midnight; an interval that runs past midnight is already split, its tail appearing as an early
+// interval on the next day. That place data is not a public API, so it is read here only through runtime
+// introspection (responds(to:) before every value(forKey:)), every shape is validated, and any place whose
+// data is missing, incomplete or malformed simply gets no opening_hours at all: hours are omitted, never
+// guessed. This is the same defensive pattern as the helper's private ReminderKit URL bridge.
+
+func safeValue(_ object: NSObject, _ key: String) -> Any? {
+    guard object.responds(to: NSSelectorFromString(key)) else { return nil }
+    return object.value(forKey: key)
+}
+
+func secondsText(_ seconds: Int) -> String { String(format: "%02d:%02d", seconds / 3600, (seconds % 3600) / 60) }
+
+/// One validated week of hours: the seven days, Monday first, each with its [opens, closes] intervals in
+/// seconds from local midnight, plus whether the place is open at `now` in its own time zone.
+func decodeHours(_ sets: [NSObject], _ timeZone: TimeZone, _ now: Date) -> (days: [[String: Any]], openNow: Bool)? {
+    var decoded: [(type: Int, week: [Int: [(Int, Int)]])] = []
+    for set in sets {
+        guard let days = safeValue(set, "placeDailyNormalizedHours") as? [NSObject], days.count == 7 else { continue }
+        var week: [Int: [(Int, Int)]] = [:]
+        var valid = true
+        for day in days {
+            guard let weekday = (safeValue(day, "weekday") as? NSNumber)?.intValue, (1...7).contains(weekday),
+                  week[weekday] == nil, let raw = safeValue(day, "localTimeIntervals") as? [NSObject] else { valid = false; break }
+            var intervals: [(Int, Int)] = []
+            for interval in raw {
+                guard let start = (safeValue(interval, "startTime") as? NSNumber)?.intValue,
+                      let end = (safeValue(interval, "endTime") as? NSNumber)?.intValue,
+                      0 <= start, start < end, end <= 86_400, start % 60 == 0, end % 60 == 0 else { valid = false; break }
+                intervals.append((start, end))
+            }
+            if !valid { break }
+            intervals.sort { $0.0 < $1.0 }
+            for i in intervals.indices.dropFirst() where intervals[i].0 < intervals[i - 1].1 { valid = false; break }
+            if !valid { break }
+            week[weekday] = intervals
+        }
+        // All seven weekdays must be present: a partial week would read as "closed" on the missing days.
+        if valid && week.count == 7 { decoded.append((type: (safeValue(set, "hoursType") as? NSNumber)?.intValue ?? 0, week: week)) }
+    }
+    guard !decoded.isEmpty else { return nil }
+    // A place can carry more than one set of hours (a shop and its in-store counter, say) and MapKit does not
+    // label them publicly; the regular set (hoursType 1, the only kind most places carry) wins, and identical
+    // sets collapse to one. Anything else keeps the first validated set rather than merging two schedules.
+    let chosen = decoded.first { $0.type == 1 } ?? decoded[0]
+    let names = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]   // index = weekday - 1
+    let order = [2, 3, 4, 5, 6, 7, 1]                                                            // Monday first
+    let days: [[String: Any]] = order.map { weekday in
+        ["day": names[weekday - 1],
+         "intervals": chosen.week[weekday]!.map { ["opens": secondsText($0.0), "closes": secondsText($0.1)] }]
+    }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    let parts = calendar.dateComponents([.weekday, .hour, .minute, .second], from: now)
+    guard let weekday = parts.weekday, let hour = parts.hour, let minute = parts.minute, let second = parts.second,
+          let today = chosen.week[weekday] else { return (days, false) }
+    let at = hour * 3600 + minute * 60 + second
+    return (days, today.contains { $0.0 <= at && at < $0.1 })
+}
+
+func openingHours(_ item: MKMapItem) -> (days: [[String: Any]], openNow: Bool)? {
+    // The map item's hours sit behind a custom getter (`_businessHours`, per the runtime property attributes);
+    // the item does not respond to the plain property name, and asking KVC for a key it cannot forward throws,
+    // so the getter's existence is checked first and the hours are simply absent where it does not exist.
+    guard item.responds(to: NSSelectorFromString("_businessHours")),
+          let sets = item.value(forKey: "businessHours") as? [NSObject], !sets.isEmpty else { return nil }
+    return decodeHours(sets, item.timeZone ?? TimeZone.current, Date())
 }
 
 // MARK: - Times

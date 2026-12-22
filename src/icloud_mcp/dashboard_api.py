@@ -22,6 +22,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from . import textedit as T
+from .auth import client_source
 from .approval_withdraw import REASON_WORDS
 from dataclasses import replace as dc_replace
 
@@ -260,10 +261,11 @@ def register_api(mcp: Any, d: Any, provider: Any, s: Any, audit: Any, *, signed_
         password = str((body or {}).get("password", "")) if isinstance(body, dict) else ""
         if not d.password_login():
             return err("Sign-in with the owner password is turned off. Use your passkey.", 403)
-        if not provider.login_allowed():
+        source = client_source(request)              # counted per source address (upstream #146): a stranger guessing locks out only their own
+        if not provider.login_allowed(source):
             return err("Too many wrong passwords. Try again in 15 minutes" + (", or use your passkey." if d.passkeys.list() else "."), 429)
         if not hmac.compare_digest(password.encode(), s.owner_password.encode()):
-            provider.record_failure()
+            provider.record_failure(source)
             log.warning("Failed owner-password attempt on the dashboard")
             record_failure_line("signin.password", "Entered a wrong owner password",
                                 details={"from": request.client.host if request.client else ""})

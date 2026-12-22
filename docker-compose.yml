@@ -17,7 +17,7 @@ services:
   # Token is in .tunnel.env (TUNNEL_TOKEN) so the app container never sees it.
   # Do NOT put Cloudflare Access on this hostname: Claude's servers cannot pass an email-OTP login.
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:latest@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     profiles: ["tunnel"]          # opt in: `docker compose --profile tunnel up -d` (or COMPOSE_PROFILES=tunnel)
     container_name: icloud-mcp-cloudflared
     command: tunnel --no-autoupdate run

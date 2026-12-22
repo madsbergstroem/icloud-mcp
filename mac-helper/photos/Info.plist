@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Embedded into the photos-cli binary by install.sh (__TEXT,__info_plist). The usage string is what makes macOS show the
+     Photos permission prompt at all; CFBundleIdentifier must equal the codesign identifier install.sh signs with. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>local.icloud-mac-helper.photos</string>
+  <key>CFBundleName</key><string>iCloud Mac Helper (Photos)</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>The iCloud Mac helper reads your Photos library (search, albums and photo data) when your assistant asks it to. It never changes or deletes anything.</string>
+</dict>
+</plist>

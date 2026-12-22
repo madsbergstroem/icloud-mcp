@@ -166,7 +166,7 @@ class _HiddenStripper(_HTMLParser):
 
 # Outlook and most mail builders put conditional comments (<!--[if mso]>), style blocks inside comments and empty hidden spacers
 # in every message. They carry no words, so they are removed without a warning; a warning for every Outlook mail teaches agents
-# and the owner to ignore it (Zhiar, 26 Sep 2026: a colleague's ordinary mail was flagged, as was all her earlier mail).
+# and the owner to ignore it (26 Sep 2026: a colleague's ordinary mail was flagged, as was all her earlier mail).
 # Linear on hostile input: the leading whitespace is possessive and the colon search cannot backtrack over earlier colons.
 _FORMATTING_COMMENT = re.compile(r"^\s*+(?:\[if\b|\[endif\]|<!\[endif\]|/\*|[^{}]*\{[^{}:]*:[^{}]*\})", re.S)
 _WORD = re.compile(r"[^\W\d_]{2,}")

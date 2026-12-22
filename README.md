@@ -2,10 +2,14 @@
 
 <!-- mcp-name: io.github.epinethrone/icloud-mcp -->
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/epinethrone/icloud-mcp/main/assets/readme/hero-dark.svg">
-  <img src="https://raw.githubusercontent.com/epinethrone/icloud-mcp/main/assets/readme/hero-light.svg" alt="iCloud MCP. Your iCloud, in your AI. Mail, Calendar, Contacts, Reminders, Notes, iCloud Drive, Maps, Messages and Health, for Claude, Codex, ChatGPT or any MCP client." width="100%">
-</picture>
+<img src="assets/logo.svg" alt="iCloud MCP" width="120">
+
+# Your iCloud, in your AI.
+
+Mail, Calendar, Contacts, Reminders, Notes, iCloud Drive, Maps, Messages, Health and Photos.<br>
+For Claude, Codex, ChatGPT or any MCP client. It asks before anything leaves.
+
+<sub>134 TOOLS &nbsp;·&nbsp; ONE CONNECTOR &nbsp;·&nbsp; RUNS ON YOUR OWN MACHINE</sub>
 
 <br>
 
@@ -15,7 +19,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-86868b?style=flat-square)](https://github.com/epinethrone/icloud-mcp/blob/main/LICENSE)
 [![icloud-mcp MCP server on Glama](https://glama.ai/mcp/servers/epinethrone/icloud-mcp/badges/score.svg)](https://glama.ai/mcp/servers/epinethrone/icloud-mcp)
 
-**[Run it on this computer ›](#run-it-locally)** &nbsp;&nbsp; **[Host it for every device ›](#quick-start)** &nbsp;&nbsp; **[Claude Desktop in one click ›](#claude-desktop-in-one-click)**
+**[Visit the website ›](https://epinethrone.github.io/icloud-mcp/)** &nbsp;&nbsp; **[Run it on this computer ›](#run-it-locally)** &nbsp;&nbsp; **[Host it for every device ›](#quick-start)** &nbsp;&nbsp; **[Claude Desktop in one click ›](#claude-desktop-in-one-click)**
 
 </div>
 
@@ -29,10 +33,36 @@ It runs on your own machine, keeps your password there, and asks before anything
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/epinethrone/icloud-mcp/main/assets/readme/apps-dark.svg">
-  <img src="https://raw.githubusercontent.com/epinethrone/icloud-mcp/main/assets/readme/apps-light.svg" alt="Ten apps, one connector: Mail (25 tools), Calendar (12), Contacts (11), Reminders (10), Notes (9), iCloud Drive (10), Maps (2), Messages (4), Health (4) and Shortcuts (2), plus a health check." width="100%">
-</picture>
+<div align="center">
+
+## Eleven apps. One connector.
+
+Plus a health check that tests every service in one call.
+
+</div>
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="assets/icons/mail.svg" alt="" width="46"><br><b>Mail</b> · 25 tools<br>Search every folder, read whole threads, reply and file away.</td>
+<td width="33%" valign="top"><img src="assets/icons/calendar.svg" alt="" width="46"><br><b>Calendar</b> · 14 tools<br>Find free time, plan, move and answer invitations; export and import .ics files.</td>
+<td width="33%" valign="top"><img src="assets/icons/contacts.svg" alt="" width="46"><br><b>Contacts</b> · 11 tools<br>Find anyone, even misspelled. Addresses, phones, emails.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="assets/icons/reminders.svg" alt="" width="46"><br><b>Reminders</b> · 29 tools<br>Repeating, with alerts, sections, subtasks, smart lists and templates.<br><sub>WITH THE MAC HELPER</sub></td>
+<td width="33%" valign="top"><img src="assets/icons/notes.svg" alt="" width="46"><br><b>Notes</b> · 20 tools<br>Read, edit and organise into folders, attachments included.<br><sub>WITH THE MAC HELPER</sub></td>
+<td width="33%" valign="top"><img src="assets/icons/drive.svg" alt="" width="46"><br><b>iCloud Drive</b> · 10 tools<br>Search inside documents, send, write and tidy files.<br><sub>WITH THE MAC HELPER</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="assets/icons/maps.svg" alt="" width="46"><br><b>Maps</b> · 2 tools<br>Travel times by bike, car, foot or transit. Find places.<br><sub>WITH THE MAC HELPER</sub></td>
+<td width="33%" valign="top"><img src="assets/icons/messages.svg" alt="" width="46"><br><b>Messages</b> · 3 tools<br>Read and search your chats. Sending is a fourth tool, only when you turn it on, and waits for your OK.<br><sub>WITH THE MAC HELPER</sub></td>
+<td width="33%" valign="top"><img src="assets/icons/health.svg" alt="" width="46"><br><b>Health</b> · 5 tools<br>Sleep, steps, heart rate and workouts, from your iPhone.<br><sub>WITH THE MAC HELPER</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="assets/icons/shortcuts.svg" alt="" width="46"><br><b>Shortcuts</b> · 2 tools<br>Run only the shortcuts you allow, listed twice.<br><sub>WITH THE MAC HELPER</sub></td>
+<td width="33%" valign="top"><img src="assets/icons/photos.svg" alt="" width="46"><br><b>Photos</b> · 4 tools<br>Search by date, place or file name — keywords match file names, not people's names. Writing (favourite, albums, trash) is five more tools behind their own switch, off by default.<br><sub>WITH THE MAC HELPER</sub></td>
+<td width="33%"></td>
+</tr>
+</table>
 
 <br><br>
 
@@ -73,7 +103,7 @@ Everything your AI reads is marked as someone else's words, not instructions.<br
 Hidden characters are stripped, and phishing tricks are called out.
 
 **Tested where it counts.**<br>
-Over 600 offline tests on every change, including fuzzing of every parser that reads other people's data, integration tests against real mail and calendar servers,<br>
+Over 900 offline tests on every change, including fuzzing of every parser that reads other people's data, integration tests against real mail and calendar servers,<br>
 and hands-on runs against a live iCloud account for the quirks only Apple's servers have.
 
 <br>
@@ -100,16 +130,22 @@ and hands-on runs against a live iCloud account for the quirks only Apple's serv
 </tr>
 </table>
 
-<p align="center"><sub>In 0.9 to 0.11: Maps, Messages, the menu bar app and pause, drafts and folders, calendars and contact groups, and richer Reminders. In 0.6 to 0.8: about three times faster calendars, lighter mail, an instant first call, your own rules file, replies owed, clash checks and a hardened recurrence guard. Since 0.4: bulk clean-up with undo, safe unsubscribe, exact bookings, note editing, search inside Drive files, birthdays and Shortcuts. In 0.3: the one-click Claude Desktop extension, local mode, Keychain storage, free time, RSVP and scam warnings.</sub></p>
+<p align="center"><sub>In 0.13: the owner's dashboard, with passkey sign-in, settings in the browser and calendar invitations that can wait for your approval. In 0.9 to 0.11: Maps, Messages, the menu bar app and pause, drafts and folders, calendars and contact groups, and richer Reminders. In 0.6 to 0.8: about three times faster calendars, lighter mail, an instant first call, your own rules file, replies owed, clash checks and a hardened recurrence guard. Since 0.4: bulk clean-up with undo, safe unsubscribe, exact bookings, note editing, search inside Drive files, birthdays and Shortcuts. In 0.3: the one-click Claude Desktop extension, local mode, Keychain storage, free time, RSVP and scam warnings.</sub></p>
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/epinethrone/icloud-mcp/main/assets/readme/how-dark.svg">
-  <img src="https://raw.githubusercontent.com/epinethrone/icloud-mcp/main/assets/readme/how-light.svg" alt="How it works: your AI (Claude, Codex, ChatGPT or any MCP client) connects to icloud-mcp over OAuth and MCP, or starts it on your computer. icloud-mcp talks to iCloud Mail, Calendar and Contacts over IMAP, SMTP, CalDAV and CardDAV. An optional Mac helper connects out to the server over pinned TLS and handles Reminders, Notes, iCloud Drive, Maps, Messages and Health on your Mac. An optional menu bar app controls the server through a private admin port on the same Mac." width="100%">
-</picture>
+<div align="center">
 
-<p align="center">Mail, Calendar and Contacts use Apple's standard protocols.<br>Reminders, Notes, iCloud Drive, Maps, Messages and Health go through an optional helper on your Mac.<br>It connects out, so your Mac never opens a port.</p>
+## How it works.
+
+</div>
+
+| | | | | |
+|---|---|---|---|---|
+| **Your AI**<br>Claude, Codex, ChatGPT… | → OAuth + MCP → | **icloud-mcp**<br>on your server or your Mac | → IMAP · SMTP · CalDAV · CardDAV → | **iCloud**<br>Mail · Calendar · Contacts |
+| **Menu bar app**<br>optional, on the same Mac | → admin, this Mac only → | **Mac helper**<br>optional, connects out over pinned TLS | → EventKit · MapKit → | **On your Mac**<br>Reminders · Notes · Drive · Maps · Messages · Health |
+
+<p align="center">Mail, Calendar and Contacts use Apple's standard protocols.<br>Reminders, Notes, iCloud Drive, Maps, Messages, Health and Photos go through an optional helper on your Mac.<br>It connects out, so your Mac never opens a port.</p>
 
 <br>
 
@@ -140,7 +176,7 @@ The server runs on your own computer. Your client starts it when it needs it and
 2. Double-click it, or drag it onto Claude Desktop → Settings → Extensions.
 3. Fill in your Apple Account email, an [app-specific password](https://account.apple.com) (Claude Desktop keeps it in your system keychain), your name and your time zone, such as `Europe/Amsterdam`.
 
-It starts approval-first: mail is saved to Drafts for you to send, and invitations to other people are off. This covers Mail, Calendar and Contacts. Reminders, Notes and iCloud Drive need the [Mac helper](#reminders-notes-icloud-drive-maps-messages-and-health-through-your-mac) and the manual setup below.
+It starts approval-first: mail is saved to Drafts for you to send, and invitations to other people are off. This covers Mail, Calendar and Contacts. Reminders, Notes and iCloud Drive need the [Mac helper](#reminders-notes-icloud-drive-maps-messages-health-and-photos-through-your-mac) and the manual setup below.
 
 ### Manual setup (any MCP client)
 
@@ -194,11 +230,11 @@ Claude Desktop: Settings → Developer → Edit Config, add this to `claude_desk
 If your client can't find `uvx`, use its full path (`which uvx`). Without uv, `pip install icloud-mcp-server` and use `icloud-mcp` as the command.
 
 > [!TIP]
-> **Fewer tools, better choices.** Clients pick the right tool more reliably from a short list. Add `TOOLS=essential` for a core of 19: search, read and reply to mail; list events, find free time and create or update events; find contacts; the main Reminders, Notes and Drive tools; and the health check. Add exact names to it as needed, for example `TOOLS=essential,mail_move_messages`, or pick whole areas: `TOOLS=mail`, `TOOLS=mail,calendar` (also `contacts`, `reminders`, `notes`, `drive`, `maps`, `messages`, `health`; `imessage` still works and means `messages`; the health check always stays).
+> **Fewer tools, better choices.** Clients pick the right tool more reliably from a short list. Add `TOOLS=essential` for a core of 23 when every area is on: search, read and reply to mail; list events, find free time and create or update events; find contacts; the main Reminders, Notes and Drive tools; Maps travel time; Messages search; `approval_status` and `approval_withdraw`; and the health check. Add exact names to it as needed, for example `TOOLS=essential,mail_move_messages`, or pick whole areas: `TOOLS=mail`, `TOOLS=mail,calendar` (also `contacts`, `reminders`, `notes`, `drive`, `maps`, `photos`, `messages`, `health`; `imessage` still works and means `messages`; the health check always stays).
 
 **How sending works locally.** There is no approval page, so with the default `SEND_REQUIRES_APPROVAL=true` every message your AI sends is saved to your **Drafts** folder instead, and the result says so. You review it in Mail and press Send yourself. Set `SEND_REQUIRES_APPROVAL=false` to let it send directly; your client's own approval prompt is then the only check.
 
-**Reminders, Notes and iCloud Drive locally.** Add `ENABLE_REMINDERS=true` (and/or `ENABLE_NOTES`, `ENABLE_DRIVE`) and a `BRIDGE_TOKEN` to the env file, start your client once, then [install the Mac helper](#reminders-notes-icloud-drive-maps-messages-and-health-through-your-mac) with server `https://127.0.0.1:8001` and the fingerprint from `~/.icloud-mcp/bridge_fingerprint.txt`. In local mode the bridge only listens on `127.0.0.1`. If two clients start the server at once, only the first gets the Mac tools; Mail, Calendar and Contacts work in both.
+**Reminders, Notes and iCloud Drive locally.** Add `ENABLE_REMINDERS=true` (and/or `ENABLE_NOTES`, `ENABLE_DRIVE`) and a `BRIDGE_TOKEN` to the env file, start your client once, then [install the Mac helper](#reminders-notes-icloud-drive-maps-messages-health-and-photos-through-your-mac) with server `https://127.0.0.1:8001` and the fingerprint from `~/.icloud-mcp/bridge_fingerprint.txt`. In local mode the bridge only listens on `127.0.0.1`. If two clients start the server at once, only the first gets the Mac tools; Mail, Calendar and Contacts work in both.
 
 ## Quick start
 
@@ -260,7 +296,7 @@ In a new chat, ask *"Check my iCloud connection."* Your AI runs `icloud_check_he
 
 ### Approving outgoing mail
 
-With the default `SEND_REQUIRES_APPROVAL=true`, `mail_send_message`, `mail_reply_to_message` and `mail_forward_message` return `queued_for_owner_approval` and nothing leaves. Open `https://<your-host>/dashboard` (bookmark it, and only sign in there, never on a link an agent gives you), review the exact recipients and text, then approve or discard. Only you can do that: you sign in with a passkey (or with your Tailscale login, where `OWNER_TAILSCALE_LOGINS` is set), and the owner password is the fallback. Queued messages expire after `OUTBOX_TTL_SECONDS` (24 hours by default) and are released at most once. The older `https://<your-host>/outbox` page still works and asks for the owner password on every visit.
+With the default `SEND_REQUIRES_APPROVAL=true`, `mail_send_message`, `mail_reply_to_message` and `mail_forward_message` return `queued_for_owner_approval` and nothing leaves. Open `https://<your-host>/dashboard` (bookmark it, and only sign in there, never on a link an agent gives you), review the exact recipients and text, then approve or discard. Only you can do that: you sign in with a passkey (or with your Tailscale login, where `OWNER_TAILSCALE_LOGINS` is set), and the owner password is the fallback. Queued messages expire after `OUTBOX_TTL_SECONDS` (24 hours by default) and are released at most once. The older `https://<your-host>/outbox` address redirects to the dashboard while it is on; with `DASHBOARD=false` it stays a page of its own and asks for the owner password on every visit.
 
 An agent that queued something can ask what became of it with `approval_status`, using the `outbox_id` from the result. The answer is the kind, a status (`waiting`, `sent`, `discarded`, `withdrawn`, `expired`, `unclear` or `unknown`), whether the owner edited the text (`edited`) and a time, and never the text, subject, name or recipient. `edited` is true when the owner changed the text and has not brought the agent's text back; it is false for `unknown`. `unclear` means it may have gone out: Messages did not confirm an iMessage, or the release failed after the entry had left the queue. `unknown` means the id is neither waiting nor on record (too old, or never queued here). With `since` an agent lists what was decided after a cursor; `since="now"` gives the first, `e` and a number, and a cursor from before (the hash of an entry in the log) keeps working while the log is on. The approval store records every change of a request's status, so the answer is the same with `AUDIT_LOG=false`.
 
@@ -283,6 +319,10 @@ An agent can take back a request it queued while it still waits, with `approval_
 ## Security
 
 A connector that can read your mail and act for you is a prompt-injection target: a hostile email or invitation can contain text that tries to steer the agent. The server labels all such content as untrusted and tells agents to treat it as data, but **that is a request to a language model, not a guarantee**. What actually protects you is configuration:
+
+**Turning approval off means injection = send.** With `SEND_REQUIRES_APPROVAL=false` (or `IMESSAGE_SEND_REQUIRES_APPROVAL=false`, or `ALLOW_CALENDAR_INVITES=true`), there is no human in the loop at all: an agent steered by hostile text in a mail, message or invitation can send mail, send an iMessage or email invitations in a single tool call, and it is gone before anyone sees it. The allowlists and caps still limit who receives it, but nothing checks the content. Only turn approval off if you accept that tradeoff.
+
+**Safety screening is advisory only.** The built-in patterns (and any `SAFETY_SCREEN` classifier) only attach `safety_warnings` to results; they never block, refuse or filter anything, and hostile text phrased outside the patterns draws no warning at all. Screening is a hint for you and the agent, not a barrier; the barrier is approval, above.
 
 | Risk | Default | Setting |
 |---|---|---|
@@ -307,7 +347,7 @@ Most clients can also ask you before a tool runs (in Claude, "ask before use" pe
 - iCloud credentials exist only in the server environment or the macOS Keychain. Clients hold short-lived bearer tokens for *this* server.
 - Clients may register dynamically, but nothing is authorized without the owner password. Redirect hosts are restricted. Tokens are stored as SHA-256 hashes (file mode 600). The approval and outbox pages lock after 10 wrong passwords in 15 minutes (server-wide; existing tokens keep working). The lock covers the password only: a dashboard passkey still signs in, so wrong passwords from someone else cannot lock the owner out. Failed sign-ins held back by the lock are written as one summary when the window ends, and sign-in tickets are signed with a per-process key, count as used only after a passkey sign-in succeeds and are voided by a restart, so neither a flood nor a forged ticket can push the owner's passkey sign-in aside.
 - Every refused sign-in renewal is logged with its reason (already rotated, expired, wrong client, not recognised), never with token values, and unauthenticated callers cannot flood the log: `docker compose logs icloud-mcp | grep 'oauth:'`.
-- Text from mail, events, notes and files is stripped of invisible steering characters (Unicode tag characters, zero-width spaces, direction overrides; the marks Kurdish, Persian and Arabic text need are kept), and results carry `safety_warnings` when the text addresses an AI, asks for passwords or codes, or says bank details changed (English and Dutch).
+- Text from mail, events, notes and files is stripped of invisible steering characters (Unicode tag characters, zero-width spaces, direction overrides; the marks Kurdish, Persian and Arabic text need are kept), and results carry `safety_warnings` when the text addresses an AI, asks for passwords or codes, or says bank details changed (English and Dutch). Those warnings are advisory only: screening never blocks or filters anything, and enforcement happens only at owner approval, which is why turning approval off removes the only barrier (injection = send).
 - Every tool error is scrubbed before it reaches the agent: passwords and tokens masked, URLs cut to their host (iCloud DAV paths carry the account id), invisible characters removed. Health-check and unexpected errors, which may quote a server response, also drop account addresses and long numbers.
 - The MCP endpoint validates `Host` and `Origin`. Tool results carry an untrusted-content notice. HTTP-client request logging is disabled so account identifiers do not reach the logs.
 - The Mac bridge runs on its own private TLS port with a self-signed certificate the helper pins by fingerprint, plus a bearer token. It is never served on the public address or through the tunnel. The server sends only an operation name and validated arguments from a fixed list, never script text.
@@ -318,7 +358,7 @@ Most clients can also ask you before a tool runs (in Claude, "ask before use" pe
 
 ## Tools
 
-**92 tools.** 50 for Mail, Calendar, Contacts, the clock and the health check, 40 more with the optional Mac helper, and 2 for Shortcuts you allowlist. Open a section for the details.
+**134 tools** at most. 52 for Mail, Calendar, Contacts, the clock and the health check, 79 more with the optional Mac helper (Photos among them; five of those are the Photos write tools, registered only under `ENABLE_PHOTOS_WRITE`), and 2 for Shortcuts you allowlist. Turning on iMessage sending adds one more. Open a section for the details.
 
 Every name is `area_verb_noun` (`mail_send_message`, `calendar_create_event`). Eleven tools were renamed in 0.7.0 and 36 in 0.12.0 (a verb with no noun, such as `mail_send`) to follow that pattern; `TOOLS` still accepts the old names and logs the new one.
 
@@ -348,15 +388,16 @@ Every name is `area_verb_noun` (`mail_send_message`, `calendar_create_event`). E
 </details>
 
 <details>
-<summary><b>Calendar</b> &nbsp;·&nbsp; 12 tools</summary>
+<summary><b>Calendar</b> &nbsp;·&nbsp; 14 tools</summary>
 
-`calendar_list_calendars`, `calendar_list_events`, `calendar_find_free_time`, `calendar_get_event`, `calendar_create_event`, `calendar_update_event`, `calendar_move_event`, `calendar_delete_event`, `calendar_respond_to_event`, `calendar_create_calendar`, `calendar_update_calendar` (rename), `calendar_delete_calendar`
+`calendar_list_calendars`, `calendar_list_events`, `calendar_find_free_time`, `calendar_get_event`, `calendar_create_event`, `calendar_update_event`, `calendar_move_event`, `calendar_delete_event`, `calendar_respond_to_event`, `calendar_create_calendar`, `calendar_update_calendar` (rename), `calendar_delete_calendar`, `calendar_export_events`, `calendar_import_events`
 
 - Multiple calendars, recurring events expanded when listing, all-day events, alerts, links, notes and attendees. Editing or deleting a recurring event changes the whole series, or just one date when you pass `occurrence_start` (the rest of the series is left alone).
 - **Finding free time is one call.** `calendar_find_free_time` returns openings of a given length within your hours and chosen weekdays. Travel time counts as busy; events marked free, cancelled events and invitations you declined do not; all-day events are listed separately instead of guessed about.
 - **Know whether an invitation went out.** After inviting people, the result reports what iCloud recorded for each guest (sent, delivered, or refused, for example a mistyped address), so an agent never claims someone was invited when they were not.
 - **Manage calendars.** Create, rename and delete calendars. The default calendar is never deleted, and one that holds events is only deleted after a preview with a confirm token; iCloud.com can restore a deleted calendar for about 30 days. (iCloud ignores a color set this way, so there is no color option.)
 - **Move between calendars.** `calendar_move_event` moves an event (a whole series, if it repeats) to another calendar with a WebDAV MOVE, so nothing is recreated and guests get no new invitation. Servers without MOVE get a copy first and the original deleted only after.
+- **Export and import .ics files.** `calendar_export_events` writes one or all calendars in a range to a single iCalendar document, the events as stored — a series stays a series — so the file opens in any calendar app. `calendar_import_events` brings such a file in: the first call only previews (titles, times, which events are already there under the same uid and would be skipped), and nothing is created until a second call confirms. Guests and the organizer are never carried over, so importing sends no invitations.
 - **Clashes and duplicates are reported.** `calendar_create_event` returns the events a new one overlaps (`conflicts`, travel time counted on both sides, free, cancelled and declined events ignored) and a `possible_duplicate` with the same title and time; `on_conflict` / `on_duplicate` = `refuse` creates nothing instead.
 - **Invitations waiting for you.** `calendar_list_events(needs_reply=true)` lists invitations you have not answered (to any of your addresses: add aliases to `OWNER_ADDRESSES`); `starting_within_minutes` looks from now.
 - **Answer invitations.** `calendar_respond_to_event` accepts, declines or marks tentative, for the whole series or one date; iCloud emails the organizer itself.
@@ -380,23 +421,33 @@ Every name is `area_verb_noun` (`mail_send_message`, `calendar_create_event`). E
 </details>
 
 <details>
-<summary><b>Reminders</b> &nbsp;·&nbsp; 10 tools, with the Mac helper</summary>
+<summary><b>Reminders</b> &nbsp;·&nbsp; 29 tools, with the Mac helper</summary>
 
-`reminders_list_lists`, `reminders_list_reminders`, `reminders_create_reminder`, `reminders_update_reminder`, `reminders_complete_reminder`, `reminders_move_reminder` (the same reminder to another list, nothing deleted), `reminders_delete_reminder` (Reminders has no Recently Deleted, so this is final), `reminders_create_list`, `reminders_update_list` (rename), `reminders_delete_list` (with everything in it, only after a preview and its token)
+`reminders_list_lists`, `reminders_list_reminders`, `reminders_create_reminder`, `reminders_update_reminder`, `reminders_complete_reminder`, `reminders_move_reminder` (the same reminder to another list, nothing deleted), `reminders_delete_reminder` (Reminders has no Recently Deleted, so this is final), `reminders_create_list`, `reminders_update_list` (rename), `reminders_delete_list` (with everything in it, only after a preview and its token), `reminders_list_sections`, `reminders_create_section`, `reminders_move_reminder_to_section`, `reminders_list_subtasks`, `reminders_create_subtask`, `reminders_update_flagged`, `reminders_update_urgent`, `reminders_update_list_pinned`, `reminders_update_list_groceries`, `reminders_list_smart_lists`, `reminders_create_smart_list`, `reminders_delete_smart_list`, `reminders_list_templates`, `reminders_create_template`, `reminders_create_list_from_template`, `reminders_delete_template`, `reminders_list_attachments`, `reminders_create_image_attachment`, `reminders_create_file_attachment`
 
 - Runs through Apple's EventKit: every read is live and takes about 20 to 40 ms, however long your lists are. Active reminders by default; `completed="only"` lists what was done in a window, with when.
+- Sections inside a list and subtasks under a reminder have no EventKit API, so they go through the same private ReminderKit bridge as the URL field (helper 0.9.7): sections can be listed and created, a reminder can be created in or moved into a section, and subtasks can be listed and created (a subtask is an ordinary reminder after that, so completing or editing it uses the usual tools). Saved section memberships have no ReminderKit read, so they are read from the membership record ReminderKit itself stores on the list; if that store cannot be opened, sections still list and reminders simply show no section.
+- Flagged and Urgent reminders, pinned lists and Groceries lists, custom smart lists, list templates and image
+  attachments have no EventKit API either, so they use the same bridge (helper 0.9.8): a reminder can be flagged or
+  marked Urgent, a list can be pinned or made a Groceries list (which files new items under category sections by
+  itself), a smart list is a saved filter over tags, priorities and the flag, a list can be saved as a template and
+  new lists created from it, and an image or a file (a PDF, a text file, an archive) can be attached to a
+  reminder. The state those features keep outside EventKit is read from Reminders' own store, read-only.
 - Repeating reminders (`repeat`, daily or coarser: `FREQ=WEEKLY;BYDAY=MO`, `FREQ=MONTHLY;BYMONTHDAY=1;COUNT=12`) and extra alerts (`alerts_minutes_before`, `alerts_at`). Changing alerts keeps the alert at the due time itself.
 - List names can repeat across accounts, so tools accept a `list_id` and refuse an ambiguous name. Due dates are validated as real dates (a bare date means 09:00 local time).
 
 </details>
 
 <details>
-<summary><b>Notes</b> &nbsp;·&nbsp; 9 tools, with the Mac helper</summary>
+<summary><b>Notes</b> &nbsp;·&nbsp; 20 tools, with the Mac helper</summary>
 
-`notes_list_folders`, `notes_list_notes`, `notes_read_note`, `notes_create_note`, `notes_append_to_note`, `notes_update_note`, `notes_create_folder`, `notes_move_note`, `notes_delete_note`
+`notes_list_folders`, `notes_list_notes`, `notes_read_note`, `notes_create_note`, `notes_append_to_note`, `notes_update_note`, `notes_update_note_section`, `notes_create_folder`, `notes_move_note`, `notes_delete_note`, `notes_list_attachments`, `notes_get_attachment`, `notes_create_attachment`, `notes_update_pin`, `notes_list_tags`, `notes_list_notes_by_tag`, `notes_append_tag`, `notes_delete_tag`, `notes_list_smart_folders`, `notes_create_smart_folder`
 
-- Read, create, **edit** and **organise**: add to a note (`notes_append_to_note`, keeps headings, lists and styling; notes with tables are refused) or rewrite it (`notes_update_note`, keeps the title), create folders and subfolders, and move notes between them.
-- **Edits are guarded.** `notes_read_note` returns a `content_hash`; append and update need it with the current title, so a note that changed since it was read is never overwritten. Locked notes, notes with attachments and notes in Recently Deleted are refused, and the old version is saved to `~/Library/Application Support/icloud-mac-helper/note-backups/` before anything is written.
+- Read, create, **edit** and **organise**: add to a note (`notes_append_to_note`, keeps headings, lists and styling; notes with tables are refused in plain mode, not in Markdown) or rewrite it (`notes_update_note`, keeps the title), create folders and subfolders, and move notes between them. With `format="markdown"` on create, append, update and read, the body is Markdown — headings, bulleted and numbered lists, tables, bold, italic, strikethrough, code and links become real Notes formatting, a read returns Markdown, and checklist lines (`- [ ]` / `- [x]`) become real checklist items whose state a read returns and an update can tick or untick without changing anything else. (Notes stores checklist state outside the note body, so the Mac helper carries a small program for it, built by its installer like the Reminders one.)
+- **Attachments can be read, and edits keep them.** `notes_list_attachments` lists a note's attachments (name, type, size; a gallery's photos are listed under it), and `notes_get_attachment` returns one attachment's bytes, base64-encoded, up to 7 MiB — a photo, a PDF, a scan. (Attachment bytes are not in a note's body, so the helper's Notes program fetches them from Notes' own data store, like checklist state.) Append and update keep every attachment: an append leaves them where they are, a Markdown rewrite keeps each one at its `[attachment]` line (or at the end when the text does not mention it), and after a rewrite the attachments are checked against Notes' own list — a rewrite that would lose one is undone and refused instead. An attachment embedded inside other content, rather than on its own line, is refused rather than risked.
+- **Pin, tag and file a note.** `notes_update_pin` pins a note to the top of its folder, and a read returns the pin state and the note's tags with it. Tags are Notes' own hashtags: `notes_append_tag` and `notes_delete_tag` add and remove one, `notes_list_tags` lists them and `notes_list_notes_by_tag` lists the notes under one; `notes_list_smart_folders` shows the smart folders and the tags each collects, and `notes_create_smart_folder` makes one over a set of tags. `notes_create_attachment` attaches a file to a note. Pin state and tags are not in a note's body, so the helper's Notes program reads and writes them in Notes' own data store, like checklist state, and checks each change against Notes' own tag list before reporting it.
+- **Edit one section.** `notes_update_note_section` replaces or adds to the body under one heading, guarded by the same `content_hash` as a full rewrite; every block outside the section is written back byte for byte, so the rest of the note keeps its formatting exactly.
+- **Edits are guarded.** `notes_read_note` returns a `content_hash`; append and update need it with the current title, so a note that changed since it was read is never overwritten. Locked notes and notes in Recently Deleted are refused, and the old version is saved to `~/Library/Application Support/icloud-mac-helper/note-backups/` before anything is written.
 - Move and delete act on one note at a time and need its **current title** as well as its id, so a stale or wrong id changes nothing.
 - Delete moves a note to **Recently Deleted**, where you can recover it for about 30 days. It refuses locked notes, and notes already in Recently Deleted, because removing them from there would be permanent. Nothing is ever moved into Recently Deleted.
 
@@ -423,8 +474,22 @@ Every name is `area_verb_noun` (`mail_send_message`, `calendar_create_event`). E
 `maps_get_travel_time`, `maps_search_places`
 
 - Travel time and distance between two places for walking, cycling, driving or public transport, for a departure or arrival time (public transport gives a time, not a route). Places are addresses, names or `lat,lon`; the destination is looked up near the origin, and the result names both resolved places so a wrong match is visible.
+- Place results carry opening hours and whether the place is open now, when Apple Maps knows them: `opening_hours` lists all seven days, Monday first, each with its `opens`/`closes` intervals (`24:00` is midnight at the end of the day; an empty list is a closed day), and `open_now` is worked out in the place's own time zone. MapKit has no public hours property, so the Maps program reads the hours Apple Maps itself shows from the map item's underlying place data, validated day by day; a place whose hours are missing or do not check out gets neither field, never a guess.
 - With Maps on, calendar travel time uses a measured value when the owner has one and otherwise an Apple Maps estimate, always labelled as one; never an invented number. Repeat questions within 10 minutes are answered from a cache.
 - Runs through MapKit on the Mac (`bin/maps-cli`, built by the installer). It needs no permission and never uses the Mac's own location. Turn it on with `ENABLE_MAPS=true`.
+
+</details>
+
+<details>
+<summary><b>Photos</b> &nbsp;·&nbsp; 4 tools, with the Mac helper — plus 5 write tools, off by default</summary>
+
+`photos_search_photos`, `photos_list_albums`, `photos_get_photo`, `photos_get_photo_data`
+and, only with `ENABLE_PHOTOS_WRITE=true`: `photos_set_favorite`, `photos_create_album`, `photos_add_to_album`, `photos_remove_from_album`, `photos_trash_photo`
+
+- Search the library by date range, place (matched against each photo's recorded location, reverse-geocoded on the Mac), file name, favorites or media type, newest first; list albums (your own, the smart albums Photos keeps, and folders) with their counts; read one photo's metadata (date, place, dimensions, file type and size, albums); and fetch one photo's image data base64-encoded, as the original file (up to 7 MiB) or a `preview` JPEG rendition at most 1024 px on its long side.
+- Reading never changes anything. Writing exists, but behind its own switch and off by default: `ENABLE_PHOTOS_WRITE=true` adds the five write tools above — favourite a photo, create an album, add or remove a photo, and trash one. Trashing follows the two-call pattern of every permanent delete here (a preview, then a confirm token bound to it), and the photo lands in Recently Deleted, where Photos keeps it for about 30 days. Without the switch, no Photos write operation is registered anywhere.
+- Two honest limits, stated rather than papered over: PhotoKit on macOS does not expose people's names or the keywords typed in the Photos app to any program, so `photos_search_photos` matches `keyword` against file names, and a `person` search is refused with that explanation instead of returning wrong results.
+- Runs through PhotoKit on the Mac (`bin/photos-cli`, built by the installer with an embedded usage string; the ad-hoc signature carries the bundle id `local.icloud-mac-helper.photos`). The first use asks for Photos access; grant it in System Settings > Privacy & Security > Photos. A limited grant works too: the tools then see only the photos the owner picked. Turn it on with `ENABLE_PHOTOS=true`.
 
 </details>
 
@@ -443,13 +508,13 @@ Every name is `area_verb_noun` (`mail_send_message`, `calendar_create_event`). E
 </details>
 
 <details>
-<summary><b>Apple Health</b> &nbsp;·&nbsp; 4 tools, with the Mac helper</summary>
+<summary><b>Apple Health</b> &nbsp;·&nbsp; 5 tools, with the Mac helper</summary>
 
-`health_get_summary`, `health_get_day`, `health_get_status`, `health_refresh_data`
+`health_get_summary`, `health_get_day`, `health_list_workouts`, `health_get_status`, `health_refresh_data`
 
 - Daily figures from Apple Health: steps, active energy and distance (with how many hours had data), resting and walking heart rate, HRV, breathing rate, heart rate range, and every sleep with its stages, dated by the day it ended. `health_get_day` gives one day in detail (hourly totals, heart rate readings or the sleep timeline); `health_get_status` says how fresh the data is.
 - A Mac cannot read HealthKit, so the data comes from your iPhone: a Shortcut writes the last two days to iCloud Drive (in the Shortcuts app's own folder, which the Drive tools cannot reach), and the Mac helper keeps it in a private store (`health.sqlite`, mode 600) and answers with figures, never the raw export. Build the shortcut with `python3 mac-helper/health/build_shortcut.py health.shortcut`, sign it with `shortcuts sign --mode anyone`, and run it from an automation such as opening an app you use often (a locked iPhone cannot read Health, so timed runs mostly fail). Each export overlaps the last two days, so one successful run fills any gap; overlapping exports never count twice.
-- Your whole history comes from the Health app's own export (Profile, Export All Health Data): `python3 health.py import export.zip` on the Mac, in the helper's `ops` folder. It is read as a stream; where the iPhone and the Watch both counted the same steps, the larger total per hour counts, not the sum.
+- Your whole history comes from the Health app's own export (Profile, Export All Health Data): `python3 health.py import export.zip` on the Mac, in the helper's `ops` folder. It is read as a stream; where the iPhone and the Watch both counted the same steps, the larger total per hour counts, not the sum. The export's workouts are kept whole — activity, duration, energy burned and distance — and `health_list_workouts` lists them by date range and activity; the Shortcut's daily exports do not carry workouts.
 - A day or metric without data is left out rather than reported as zero, and the agent is told a gap means the Watch was off. The figures are marked private in every result. `health_refresh_data` runs a command you set up on the Mac only (`health-refresh.json`), never one the server sends. Turn it on with `ENABLE_HEALTH=true`.
 
 </details>
@@ -463,7 +528,7 @@ Every name is `area_verb_noun` (`mail_send_message`, `calendar_create_event`). E
 
 ### Ready-made workflows
 
-The server also offers MCP prompts your client can show as one-click workflows: **Triage my inbox**, **Replies I owe**, **Follow-ups I am waiting on**, **Plan my week**, **Prepare for an appointment**, **Calendar from my mail**, **Find a time with someone**, **Tidy my reminders** and **Birthdays coming up**. Each only appears when the areas it needs are on, and each tells the agent to show you what it would do before sending, booking, moving or deleting anything.
+The server also offers MCP prompts your client can show as one-click workflows: **Triage my inbox**, **Replies I owe**, **Follow-ups I am waiting on**, **Plan my week**, **Prepare for an appointment**, **Calendar from my mail**, **Catch up on my messages**, **Find a time with someone**, **Tidy my reminders** and **Birthdays coming up**. Each only appears when the areas it needs are on, and each tells the agent to show you what it would do before sending, booking, moving or deleting anything.
 
 ## Working with agents
 
@@ -508,7 +573,7 @@ Connections stay signed in for 10 minutes after the last call (`IMAP_IDLE_SECOND
 
 [`menubar/`](https://github.com/epinethrone/icloud-mcp/blob/main/menubar/README.md) holds **iCloud MCP Control**, a native macOS app for a server that runs on your Mac. Its menu is a standard macOS menu, like Time Machine's: it shows whether the server is up, how many tools and connected apps it has and any problem in plain words, and lets you pause the server (tools answer that it is paused, nobody is disconnected), restart or stop it, the Mac helper and a tunnel. Its Settings change the owner passcode, replace the iCloud app-specific password (tested with iCloud before it is saved) and list every connected app with when it was last used, so you can sign out one, a group or all of them. Turn on its admin API with `ADMIN_PORT`: it listens on 127.0.0.1 only, on its own port, and every request needs the token the server writes to `admin-token` in its data folder.
 
-## Reminders, Notes, iCloud Drive, Maps, Messages and Health through your Mac
+## Reminders, Notes, iCloud Drive, Maps, Messages, Health and Photos through your Mac
 
 Apple only exposes Reminders, Notes, iCloud Drive, Apple Maps, your Messages history and Health data on its own devices, so a small helper ([`mac-helper/`](https://github.com/epinethrone/icloud-mcp/blob/main/mac-helper/README.md)) runs on your Mac and does the work when the server asks.
 
@@ -517,7 +582,7 @@ Apple only exposes Reminders, Notes, iCloud Drive, Apple Maps, your Messages his
 - **Pinned and authenticated.** TLS with a self-signed certificate the helper pins by fingerprint, plus a bearer token.
 - **Honest when it's off.** It works while your Mac is on and reachable (home network or VPN). When it isn't, the tools say so.
 
-Enable it in `.env` with any of `ENABLE_REMINDERS=true`, `ENABLE_NOTES=true`, `ENABLE_DRIVE=true`, `ENABLE_MAPS=true`, `ENABLE_IMESSAGE=true` and `ENABLE_HEALTH=true`, a `BRIDGE_TOKEN` of at least 32 random characters, and `BRIDGE_BIND` set to the address the Mac reaches the server on. The server logs the certificate fingerprint for the installer, and also writes it to `bridge_fingerprint.txt` in its data folder. Then follow the [Mac helper guide](https://github.com/epinethrone/icloud-mcp/blob/main/mac-helper/README.md).
+Enable it in `.env` with any of `ENABLE_REMINDERS=true`, `ENABLE_NOTES=true`, `ENABLE_DRIVE=true`, `ENABLE_MAPS=true`, `ENABLE_PHOTOS=true`, `ENABLE_IMESSAGE=true` and `ENABLE_HEALTH=true`, a `BRIDGE_TOKEN` of at least 32 random characters, and `BRIDGE_BIND` set to the address the Mac reaches the server on. The server logs the certificate fingerprint for the installer, and also writes it to `bridge_fingerprint.txt` in its data folder. Then follow the [Mac helper guide](https://github.com/epinethrone/icloud-mcp/blob/main/mac-helper/README.md).
 
 **Shortcuts, allowlisted twice.** To let the assistant run some of your Shortcuts (`shortcuts_list_shortcuts`, `shortcuts_run_shortcut`), list their exact names in `SHORTCUTS_ALLOW` on the server **and**, one per line, in `~/Library/Application Support/icloud-mac-helper/shortcuts-allow.txt` on the Mac. A name must be on both lists, so a compromised server can never run a shortcut you did not allow at the Mac itself. Apple's `shortcuts` command runs it, with optional text input, and its text output comes back. The tools do not exist without an allowlist or on a read-only server.
 
@@ -544,14 +609,15 @@ Everything is an environment variable. [`.env.example`](https://github.com/epine
 | `CARDDAV_URL`, `CARDDAV_USERNAME` | `https://contacts.icloud.com`, username | CardDAV |
 | `DEFAULT_TIMEZONE`, `DEFAULT_CALENDAR` | `UTC`, auto | Timezone for times without an offset (an IANA name such as `Europe/Amsterdam`); calendar for new events (else "Calendar" or "Home", else the first) |
 | `ENABLE_MAIL`, `ENABLE_CALENDAR`, `ENABLE_CONTACTS` | true | Switch whole areas off |
-| `ENABLE_REMINDERS`, `ENABLE_NOTES`, `ENABLE_DRIVE`, `ENABLE_MAPS` | false | Areas that go through the Mac helper (need `BRIDGE_TOKEN`); Maps is Apple Maps travel times and place search |
+| `ENABLE_REMINDERS`, `ENABLE_NOTES`, `ENABLE_DRIVE`, `ENABLE_MAPS`, `ENABLE_PHOTOS` | false | Areas that go through the Mac helper (need `BRIDGE_TOKEN`); Maps is Apple Maps travel times and place search; Photos is the Photos library |
+| `ENABLE_PHOTOS_WRITE` | false | The Photos write tools (favourite, albums, trash) on top of `ENABLE_PHOTOS`; off unless you ask for them |
 | `ENABLE_IMESSAGE` | false | Read and search your own iMessage and SMS history through the Mac helper |
 | `ENABLE_HEALTH` | false | Daily Apple Health figures from your iPhone's exports, through the Mac helper |
 | `IMESSAGE_HIDDEN_CHATS`, `IMESSAGE_VISIBLE_CHATS` | empty | Chats never shown to the agent; or, when set, the only ones shown |
 | `IMESSAGE_MAX_AGE_DAYS` | 0 | 0 = the whole history; a number limits every read to that many days |
 | `IMESSAGE_HIDE_SHORT_CODES` | true | Hides service senders (banks, delivery, one-time codes): any sender that is not an email or a full phone number |
 | `IMESSAGE_NEVER_SEND` | empty | Handles nothing is ever sent to (your own assistant's Apple ID, say); its chat is labelled as the assistant's |
-| `IMESSAGE_ALLOW_SEND`, `IMESSAGE_SEND_REQUIRES_APPROVAL` | false, true | Let `messages_send_request` write to iMessage chats; every iMessage then waits for your approval on the dashboard, whatever the mail setting |
+| `IMESSAGE_ALLOW_SEND`, `IMESSAGE_SEND_REQUIRES_APPROVAL` | false, true | Let `messages_send_request` write to iMessage chats; every iMessage then waits for your approval on the dashboard, whatever the mail setting. Setting the approval half to `false` sends directly, so a prompt-injected agent can text in one call (injection = send) |
 | `IMESSAGE_SEND_ALLOWLIST` | empty | Who may receive an iMessage (handles or chat ids); empty means nobody, `*` anyone |
 | `BEEPER_GATEWAY_URL`, `BEEPER_EXEC_KEY` | empty | Both set: `messages_send_request` can write to `beeper:` chats, and an approved Beeper message is sent through the gateway with that key (the server holds no Beeper token). Only in the environment |
 | `BEEPER_SEND_ALLOWLIST` | empty | Chat ids (as Beeper gives them) that may be written to; empty means nobody, `*` any chat. Editable on the dashboard |
@@ -562,16 +628,16 @@ Everything is an environment variable. [`.env.example`](https://github.com/epine
 | `BEEPER_READ_CHATS` | false | The chat tools read `beeper:` chats too: live through the gateway with `BEEPER_READ_KEY` (`search_chats`, `get_chat`, `list_messages`, `search_messages` on `BEEPER_READ_SERVER`), nothing stored. Needs the read key. Editable on the dashboard |
 | `BEEPER_HIDDEN_CHATS`, `BEEPER_VISIBLE_CHATS`, `BEEPER_MAX_AGE_DAYS`, `BEEPER_HIDE_SHORT_CODES` | empty, empty, 0, true | As the `IMESSAGE_` ones, for Beeper chats by their Beeper id. A service sender is a one-to-one chat named by a number under nine digits. Editable on the dashboard |
 | `BEEPER_ARCHIVE_TOOL` | `archive_chat` on the entry of `BEEPER_CHAT_TOOL` | The gateway's name for Beeper's `archive_chat`, which `messages_archive_chat` calls with `BEEPER_EXEC_KEY` while Beeper chats are read (the gateway must grant it to that key, never to the read key). Only in the environment |
-| `TOOLS` | all | `essential`, areas (`mail`, `calendar`, `contacts`, `reminders`, `notes`, `drive`, `maps`, `messages`, `health`; `imessage` still works and means `messages`) and/or tool names to expose; everything else is not registered at all. An unknown name stops the server and lists the real ones |
+| `TOOLS` | all | `essential`, areas (`mail`, `calendar`, `contacts`, `reminders`, `notes`, `drive`, `maps`, `photos`, `messages`, `health`; `imessage` still works and means `messages`) and/or tool names to expose; everything else is not registered at all. An unknown name stops the server and lists the real ones |
 | `BRIDGE_TOKEN`, `BRIDGE_BIND` | empty, 127.0.0.1 | Mac helper secret (32+ characters) and the address its private port is published on |
 | `BRIDGE_HOST` | 127.0.0.1 (0.0.0.0 in the Docker image) | Address the bridge binds to inside the process. Loopback unless the helper's Mac reaches this process over the network |
 | `SHORTCUTS_ALLOW` | empty | Exact names of Shortcuts the assistant may run through the Mac helper, separated by commas (or by `;` when a name contains a comma); the Mac must list them too (see below) |
 | `BRIDGE_JOB_TIMEOUT_SECONDS` | 60 | How long a tool call waits for the Mac (at most `TOOL_TIMEOUT_SECONDS` minus 5, so its own message arrives) |
 | `READ_ONLY` | false | No sending (not even drafts), moving, deleting, or calendar, contact, reminder, note or file changes |
 | `ALLOW_SEND` | true | false = agents can only save drafts |
-| `SEND_REQUIRES_APPROVAL` | true | Queue outgoing mail for browser approval (locally: save it to Drafts) |
+| `SEND_REQUIRES_APPROVAL` | true | Queue outgoing mail for browser approval (locally: save it to Drafts). `false` sends directly: a prompt-injected agent can then send in one call, with no human check (injection = send) |
 | `OUTBOX_TTL_SECONDS`, `OUTBOX_MAX` | 86400, 50 | Queue lifetime and size (all kinds together) |
-| `ALLOW_CALENDAR_INVITES` | false | Allow attendees (iCloud then emails invitations, updates and cancellations): `true`, or `approve` to hold each such change for you on the dashboard |
+| `ALLOW_CALENDAR_INVITES` | false | Allow attendees (iCloud then emails invitations, updates and cancellations): `true` sends them as the agent makes the change, so a prompt-injected agent can invite in one call (injection = send); or `approve` to hold each such change for you on the dashboard |
 | `SEND_ALLOWLIST` | empty | Only these addresses or domains may receive mail (`@example.org,friend@example.com`) |
 | `MAX_RECIPIENTS` | 25 | Per message |
 | `ALLOW_PERMANENT_DELETE` | false | Allow deleting mail from Trash |
@@ -652,7 +718,7 @@ Start by asking your AI to *"check my iCloud connection"*: `icloud_check_health`
 </details>
 
 <details>
-<summary><b>Mac helper: Reminders, Notes, iCloud Drive and Health</b></summary>
+<summary><b>Mac helper: Reminders, Notes, iCloud Drive, Photos and Health</b></summary>
 
 | Symptom | Fix |
 |---|---|
@@ -662,6 +728,7 @@ Start by asking your AI to *"check my iCloud connection"*: `icloud_check_health`
 | Notes are refused ("not allowed to control") | Allow the helper's Python to control Notes under Privacy & Security > Automation. |
 | iCloud Drive says the helper has no access | Give Full Disk Access to the Command Line Tools `Python.app`, and make sure the helper runs as that executable (re-run the installer). See the [Mac helper guide](https://github.com/epinethrone/icloud-mcp/blob/main/mac-helper/README.md#icloud-drive). |
 | Reading a Drive file says it is still downloading | The file was only in iCloud ("Optimise Mac Storage"). Its download has started; ask again in a minute. |
+| Photos tools say access is not granted | Allow Photos access for the helper's Photos program under Privacy & Security > Photos; a limited grant works too, and then the tools see only the photos you picked. |
 | Health figures are missing or hours old | Your iPhone only exports while it is unlocked: check `health_get_status`, then open the app your automation watches. A day without data means the Watch was off; one export fills the last two days. |
 
 </details>
@@ -681,9 +748,9 @@ These only show up against Apple's real servers, never against local test server
 <details>
 <summary><b>Limits</b></summary>
 
-- Reminders, Notes, iCloud Drive, Maps, Messages and Health need the Mac helper and a Mac that is on; Health also needs your iPhone to export. Contact photos and notes are deliberately not exposed to agents, and deleting a contact is permanent.
+- Reminders, Notes, iCloud Drive, Maps, Messages, Photos and Health need the Mac helper and a Mac that is on; Health also needs your iPhone to export. Contact photos and notes are deliberately not exposed to agents, and deleting a contact is permanent.
 - One identity: aliases can't be used as the From address. Attachments that aren't text come back as base64 and are size-capped.
-- Mail calls reuse up to two logged-in connections, which saves the login (about a second) on each call after the first; calendar and contacts calls take about 1.5 to 5 seconds against iCloud.
+- Mail calls reuse up to three logged-in connections, which saves the login (about a second) on each call after the first; calendar and contacts calls take about 1.5 to 5 seconds against iCloud.
 - Claude doesn't show custom icons for custom connectors yet ([open request](https://github.com/anthropics/claude-ai-mcp/issues/152)). The server serves and advertises the project logo anyway, so clients that do show icons, and your browser tab on the approval and outbox pages, display it.
 
 </details>
@@ -707,7 +774,7 @@ pytest tests --ignore=tests/integration      # offline tests, no network
 sudo apt install dovecot-imapd && dev/start_local_stack.sh
 pytest tests                                 # adds integration tests against local Dovecot, an SMTP sink and Radicale
 python packaging/mcpb/build.py               # builds the Claude Desktop extension into dist/
-python dev/readme_art.py                     # redraws the README artwork in assets/readme/
+python dev/make_icons.py                     # regenerates the binary icons from assets/logo.svg
 ```
 
 `dev/e2e_http.py` drives a running server over HTTP (OAuth plus tool calls). Local test servers accept things iCloud doesn't (see the quirks above), so treat `selftest` and a manual run against a real account as part of testing any change.

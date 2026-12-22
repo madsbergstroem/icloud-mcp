@@ -203,6 +203,81 @@ def test_the_real_url_check_refuses_http_localhost_and_private_networks():
     assert "credentials" in mailbulk._public_https("https://user:pw@shop.example/u")
 
 
+class _FakeStream:
+    status_code = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class _FakeClient:
+    seen: dict = {}
+
+    def __init__(self, **kw):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def stream(self, method, url, **kw):
+        _FakeClient.seen = {"method": method, "url": url, **kw}
+        return _FakeStream()
+
+
+def test_one_click_post_is_pinned_to_the_address_that_was_checked(monkeypatch):
+    """DNS rebinding: the resolver answers a public address first and a link-local one second; the POST must go to
+    the first (checked) address, because the code resolves exactly once and pins the connection to that answer."""
+    import socket
+
+    import httpx
+
+    answers = [[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
+               [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 443))]]
+    calls = []
+
+    def fake_getaddrinfo(host, port, *a, **kw):
+        calls.append(host)
+        return answers[min(len(calls) - 1, 1)]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(httpx, "Client", _FakeClient)
+    assert mailbulk._post_one_click("https://lists.example/u/1") == {"status": 200}
+    assert calls == ["lists.example"]                       # one resolution: the second answer can never creep in
+    assert _FakeClient.seen["url"].startswith("https://93.184.216.34")
+    assert _FakeClient.seen["headers"]["Host"] == "lists.example"
+    assert _FakeClient.seen["extensions"]["sni_hostname"] == "lists.example"
+
+
+def test_one_click_post_refuses_when_only_a_private_address_resolves(monkeypatch):
+    import socket
+
+    import httpx
+
+    monkeypatch.setattr(socket, "getaddrinfo",
+                        lambda *a, **kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.1.10", 443))])  # privacy-ok: generic private-range test value
+    monkeypatch.setattr(httpx, "Client", lambda **kw: pytest.fail("an HTTP client was built for a private address"))
+    with pytest.raises(ValueError, match="private or local"):
+        mailbulk._post_one_click("https://lists.example/u/1")
+
+
+def test_one_click_post_refuses_a_zoned_link_local_answer(monkeypatch):
+    import socket
+
+    import httpx
+
+    monkeypatch.setattr(socket, "getaddrinfo",
+                        lambda *a, **kw: [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("fe80::1%eth0", 443, 0, 0))])
+    monkeypatch.setattr(httpx, "Client", lambda **kw: pytest.fail("an HTTP client was built for a link-local address"))
+    with pytest.raises(ValueError, match="private or local"):
+        mailbulk._post_one_click("https://lists.example/u/1")
+
+
 def test_junk_is_refused_and_plain_web_pages_are_only_returned(box, monkeypatch):
     svc, mb = box
     assert mailbulk.unsubscribe(svc, "Junk", 1)["unsubscribed"] is False

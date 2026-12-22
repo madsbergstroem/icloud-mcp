@@ -21,7 +21,7 @@ from test_dashboard import api, client, signed_in, web  # noqa: F401  (web is a 
 GOLDEN = Path(__file__).parent / "fixtures" / "mail_answers_golden.json"
 ORIGINAL = (b"From: Jana Example <jana@example.org>\r\nTo: me@icloud.com\r\nSubject: Invoice 2291\r\n"
             b"Message-ID: <inv2291@example.org>\r\nDate: Mon, 16 Nov 2026 09:00:00 +0100\r\n\r\nPlease confirm the invoice.\r\n")
-DRAFT = (b"From: me@icloud.com\r\nTo: tom@example.net\r\nSubject: Holiday rota\r\nMessage-ID: <rota1@icloud.com>\r\n"
+DRAFT = (b"From: me@icloud.com\r\nTo: tom@example.net\r\nSubject: Holiday rota\r\nMessage-ID: <rota1@example.org>\r\n"
          b"Date: Tue, 17 Nov 2026 10:00:00 +0100\r\n\r\nHere is the rota for December.\r\n")
 TYPES = {"send": "mail.send", "reply": "mail.reply", "forward": "mail.forward", "draft": "mail.send"}
 

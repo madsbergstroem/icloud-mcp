@@ -46,7 +46,7 @@ function shell() {
       <div class="who">Sendgate</div>
       <ion-button class="neutral pause" expand="block" data-pause>Pause tools</ion-button>
       ${tabs.map(([t, l, i]) => `<ion-item button detail="false" data-side="${t}" lines="none">${icon(i)}
-        <ion-label style="margin-left:10px">${l}</ion-label>${t === "today" ? `<ion-note slot="end" class="num" data-count></ion-note>` : ""}</ion-item>`).join("")}
+        <ion-label style="margin-left:10px">${l}</ion-label>${t === "today" ? `<ion-note slot="end" class="num" data-count aria-hidden="true"></ion-note><span class="sr-only" data-said></span>` : ""}</ion-item>`).join("")}
       <div data-needs></div></nav>
     <nav class="side setnav" aria-label="Settings sections">
       <ion-item button detail="false" lines="none" data-back>${icon("chevron-back-outline")}<ion-label style="margin-left:10px">Back to app</ion-label></ion-item>
@@ -58,7 +58,7 @@ function shell() {
     <ion-tabs>
       ${tabs.map(([t]) => `<ion-tab tab="${t}"><ion-nav root="icm-${t}"></ion-nav></ion-tab>`).join("")}
       <ion-tab-bar slot="bottom">${tabs.map(([t, l, i]) => `<ion-tab-button tab="${t}">${icon(i)}<ion-label>${l}</ion-label>
-        ${t === "today" ? `<ion-badge color="danger" data-badge hidden></ion-badge>` : ""}</ion-tab-button>`).join("")}</ion-tab-bar>
+        ${t === "today" ? `<ion-badge color="danger" data-badge aria-hidden="true" hidden></ion-badge><span class="sr-only" data-said></span>` : ""}</ion-tab-button>`).join("")}</ion-tab-bar>
     </ion-tabs></div>`;
   const t = root().querySelector("ion-tabs");
   const shellEl = root().querySelector(".shell");
@@ -126,6 +126,8 @@ function setCount(n) {
   app.waiting = n;
   const badge = root().querySelector("[data-badge]");
   if (badge) { badge.textContent = String(n); badge.hidden = !n; }
+  // the numbers are hidden from screen readers; the side entry and the tab say the count in words (upstream 0.14.0, #124)
+  root().querySelectorAll("[data-said]").forEach((el) => { el.textContent = n ? `, ${n} waiting` : ""; });
   document.title = n ? `(${n}) iCloud connector` : "iCloud connector";
   renderSide();
 }

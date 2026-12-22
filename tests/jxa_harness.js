@@ -88,7 +88,7 @@ function buildReminders() {
 }
 
 // ---- Notes
-var NKEYS = ['id', 'name', 'plaintext', 'modificationDate', 'creationDate', 'passwordProtected'];
+var NKEYS = ['id', 'name', 'body', 'plaintext', 'modificationDate', 'creationDate', 'passwordProtected'];
 function stripTags(s) { var prev; do { prev = s; s = s.replace(/<[^>]*>/g, ""); } while (s !== prev); return s.replace(/</g, ""); }
 function htmlToText(html) { return stripTags(html.replace(/<br>/g, "\n").replace(/<\/(h1|div)>/g, "\n")).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\n+$/, ""); }
 function buildNotes() {
@@ -99,7 +99,7 @@ function buildNotes() {
     A.folders = (a.folders || []).map(function (f) {
       var F = { id: f.id, name: f.name, items: [], account: A };
       F.items = (f.notes || []).map(function (n) {
-        return item({ id: n.id, name: n.name, plaintext: n.plaintext || "", body: "", modificationDate: d(n.modificationDate), creationDate: d(n.creationDate), passwordProtected: !!n.passwordProtected }, NKEYS, { _F: F });
+        return item({ id: n.id, name: n.name, plaintext: n.plaintext || "", body: n.body || "", modificationDate: d(n.modificationDate), creationDate: d(n.creationDate), passwordProtected: !!n.passwordProtected }, NKEYS, { _F: F });
       });
       folders.push(F);
       return F;
@@ -164,5 +164,5 @@ try {
   var result = ctx.run([argJson]);
   process.stdout.write(JSON.stringify({ ok: true, result: result, state: { reminders: apps.Reminders._snapshot(), notes: apps.Notes._snapshot() }, stats: stats }));
 } catch (e) {
-  process.stdout.write(JSON.stringify({ ok: false, error: String(e && e.message || e) }));
+  process.stdout.write(JSON.stringify({ ok: false, error: String(e && e.message || e), state: { reminders: apps.Reminders._snapshot(), notes: apps.Notes._snapshot() } }));
 }

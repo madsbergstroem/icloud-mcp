@@ -437,7 +437,13 @@ def test_create_puts_a_new_card_with_if_none_match(wenv):
 
 def test_delete_is_conditional_and_removes_the_contact(wenv):
     _, fake, svc = wenv
-    r = _finishes(lambda: svc.delete("u-lee"))
+    r = _finishes(lambda: svc.delete("u-lee"))                       # first call only previews
+    assert r["deleted"] is False and r["contact"]["uid"] == "u-lee" and r["contact"]["name"] and r["confirm_token"]
+    assert fake.writes == []
+    with pytest.raises(ContactsError, match="confirm_token"):
+        svc.delete("u-lee", confirm_token="bogus")
+    assert fake.writes == []
+    r = _finishes(lambda: svc.delete("u-lee", confirm_token=r["confirm_token"]))
     assert r == {"deleted": True, "uid": "u-lee"}
     assert fake.writes[0][0] == "DELETE" and fake.writes[0][3] == '"1"'
     assert "u-lee" not in json.dumps(svc.search("", limit=50))

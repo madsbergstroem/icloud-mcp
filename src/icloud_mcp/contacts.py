@@ -24,7 +24,8 @@ import httpx
 
 from . import agentlog, callctx
 from .config import CONNECT_TIMEOUT, READ_TIMEOUT, Settings
-from .safety import compact, warnings_for
+from .safety import compact, confirm_problem, warnings_for
+from .safety import confirm_token as make_confirm_token
 from .matching import fuzzy_match_keyed, keyed, norm as _norm_shared
 
 log = logging.getLogger(__name__)
@@ -1025,9 +1026,20 @@ class ContactsService:
                     self._clear_cache()
         return {"updated": True, "uid": uid, "name": parse_vcard(new_raw)["name"], **({"added": added} if added else {})}
 
-    def delete(self, uid: str) -> dict[str, Any]:
+    def delete(self, uid: str, *, confirm_token: str | None = None) -> dict[str, Any]:
+        """Two steps, like every permanent delete here: the first call only previews - it returns the
+        card's name with a token bound to the name and the etag read here. The second call deletes,
+        conditional on that same etag, so a card changed since the preview refuses twice over."""
         with self._lock:
             record = self._record(uid)
+            name = str(record.get("name") or "")
+            state = (uid, name, str(record.get("_etag") or ""))
+            if confirm_token is None:
+                return {"deleted": False, "contact": {"uid": uid, "name": name},
+                        "confirm_token": make_confirm_token("contact", *state),
+                        "note": "Deleting a contact cannot be undone. Show the owner this card and call again with this confirm_token only on their yes."}
+            if (why := confirm_problem(confirm_token, "contact", *state)):
+                raise ContactsError(why)
             with self._client() as client:
                 self._mutate(client, "DELETE", record["_href"], etag=record.get("_etag"))
                 self._patch(remove=uid)
