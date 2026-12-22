@@ -223,6 +223,9 @@ CORE_GROUPS: list[Group] = [
         Spec("ENABLE_NOTES", "Notes", default="false", loosens=_to_true, section="Areas"),
         Spec("ENABLE_DRIVE", "iCloud Drive", default="false", loosens=_to_true, section="Areas"),
         Spec("ENABLE_MAPS", "Maps", default="false", loosens=_to_true, section="Areas"),
+        Spec("ENABLE_PHOTOS", "Photos (read-only)", default="false", loosens=_to_true, section="Areas"),
+        Spec("ENABLE_PHOTOS_WRITE", "Photos writing", default="false",
+             help="Favourite photos, create albums, add and remove photos, trash a photo (which asks first). Needs Photos on.", loosens=_to_true, section="Areas"),
         Spec("ENABLE_IMESSAGE", "Read Messages", default="false", loosens=_to_true, section="Areas"),
         Spec("ENABLE_HEALTH", "Health", default="false", loosens=_to_true, section="Areas"),
         Spec("IMESSAGE_ALLOW_SEND", "Agents may send iMessages", default="false", loosens=_to_true, section="Messages"),
@@ -238,7 +241,7 @@ CORE_GROUPS: list[Group] = [
         Spec("SHORTCUTS_ALLOW", "Shortcuts agents may run", "list", "Exact names; the Mac keeps its own list too.", loosens=_changed, section="Shortcuts and timing"),
         Spec("BRIDGE_JOB_TIMEOUT_SECONDS", "Wait for the Mac", "int", default="60", min=5, max=600, unit_label="seconds", section="Shortcuts and timing"),
     ], needs_bridge=True, summary=lambda v: (", ".join(n for n, k in (("Reminders", "ENABLE_REMINDERS"), ("Notes", "ENABLE_NOTES"),
-                                                                       ("Drive", "ENABLE_DRIVE"), ("Maps", "ENABLE_MAPS"),
+                                                                       ("Drive", "ENABLE_DRIVE"), ("Maps", "ENABLE_MAPS"), ("Photos", "ENABLE_PHOTOS"),
                                                                        ("Messages", "ENABLE_IMESSAGE"), ("Health", "ENABLE_HEALTH"))
                                                     if _on(v(k))) or "Nothing") + " on"),
     Group("safety", "Safety", "Switches that limit everything at once.", [
@@ -407,7 +410,7 @@ def register_settings(d: Any, mcp: Any, s: Settings) -> None:
     from .gate.allow import origins as allow_origins
 
     store = SettingsStore(s.data_dir)
-    editable = s.dashboard_settings == "edit"
+    editable = s.dashboard_settings == "edit" and not s.read_only   # READ_ONLY restrains the dashboard too: settings can be viewed, never changed
     d.extra_nav.append(("settings", "Settings", "/dashboard#/settings"))
     started_with = dict(s.settings_active and store.read() or {})
     state = {"restart_needed": False}
@@ -527,6 +530,8 @@ def register_settings(d: Any, mcp: Any, s: Settings) -> None:
         if isinstance(got, Response):
             return got
         rec = got[1]
+        if not editable:                                  # READ_ONLY or view-only: a restart to apply settings is a settings change too
+            return d.api_err("These settings cannot be changed here.", 403)
         d.audit.record("server.restart", actor="owner", via=rec.get("via", ""), summary="Restarted the server to apply settings")
         log.warning("Owner asked for a restart from the dashboard")
         threading.Timer(0.7, d.exit_fn).start()

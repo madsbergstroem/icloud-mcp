@@ -6,7 +6,7 @@
 - unsubscribe: RFC 8058 one-click (an HTTPS POST to the address in the List-Unsubscribe header, only when List-Unsubscribe-Post
   says it is one-click), or a mailto unsubscribe sent through the normal send path (so approval, allowlist and ALLOW_SEND apply).
   Links in the message body are never followed, plain unsubscribe web pages are never opened (they are returned for the user),
-  mail in Junk is refused (unsubscribing from spam confirms the address is alive), and the POST only goes to public addresses.
+  mail in Junk is refused (unsubscribing from spam confirms the address is alive), and the POST goes only to a public address it resolved and checked itself (the connection is pinned to that address, so DNS cannot rebind it to a local one).
 - bulk_action: move / archive / trash / mark read for everything matching a search, in two steps. A dry run returns the count, a
   sample and a confirm_token that stands for exactly those messages; running needs that token, so the agent must preview first
   and nothing that arrived in between is touched. Every run is logged by Message-ID and can be undone with bulk_undo; messages
@@ -230,6 +230,23 @@ def senders(mail: MailService, folder: str = "INBOX", *, days: int = 30, limit: 
 
 
 # ------------------------------------------------------------------ unsubscribing
+def _resolve_public(hostname: str, port: int) -> list[str]:
+    """The addresses a hostname resolves to when every one of them is global; ValueError with the reason otherwise."""
+    try:
+        infos = socket.getaddrinfo(hostname, port, proto=socket.IPPROTO_TCP)
+    except OSError:
+        raise ValueError("the address does not resolve") from None
+    ips = [info[4][0] for info in infos]
+    if not ips:
+        raise ValueError("the address does not resolve")
+    for raw in ips:
+        # An answer carrying a zone id (fe80::1%eth0) is scoped to a local link by definition; reject it by rule
+        # rather than relying on how the parser scores it, and never let one reach a connection URL.
+        if "%" in raw or not ipaddress.ip_address(raw).is_global:
+            raise ValueError("the address points into a private or local network")
+    return ips
+
+
 def _public_https(url: str) -> str | None:
     """Why a URL may not be POSTed to, or None when it is a public HTTPS address (every resolved address is global)."""
     parts = urlsplit(url)
@@ -238,22 +255,33 @@ def _public_https(url: str) -> str | None:
     if parts.username or parts.password:
         return "the address carries credentials"
     try:
-        infos = socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
-    except OSError:
-        return "the address does not resolve"
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if not ip.is_global:
-            return "the address points into a private or local network"
+        _resolve_public(parts.hostname, parts.port or 443)
+    except ValueError as e:
+        return str(e)
     return None
 
 
 def _post_one_click(url: str) -> dict[str, Any]:
     import httpx
 
+    # The address is resolved and checked ONCE, here, and the connection is pinned to an address that passed the
+    # check: a hostname whose DNS answers a public address for the check and a private one for the connection
+    # (rebinding) cannot steer this POST into the local network. TLS still verifies the original hostname —
+    # httpcore takes it from the sni_hostname extension for both SNI and the certificate — and the Host header
+    # keeps the name, so the endpoint sees an ordinary request.
+    parts = urlsplit(url)
+    if parts.scheme.lower() != "https" or not parts.hostname:
+        raise ValueError("only https addresses are used")
+    if parts.username or parts.password:
+        raise ValueError("the address carries credentials")
+    host, port = parts.hostname, parts.port or 443
+    ip = _resolve_public(host, port)[0]
+    authority = host if port == 443 else f"{host}:{port}"
+    pinned = parts._replace(netloc=f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}").geturl()
     # Only the status line matters, so the body is never read: a hostile endpoint cannot make the server download anything.
     with httpx.Client(timeout=10, follow_redirects=False, headers={"User-Agent": "icloud-mcp one-click unsubscribe (RFC 8058)"}) as client:
-        with client.stream("POST", url, data={"List-Unsubscribe": "One-Click"}) as r:
+        with client.stream("POST", pinned, data={"List-Unsubscribe": "One-Click"},
+                           headers={"Host": authority}, extensions={"sni_hostname": host}) as r:
             return {"status": r.status_code}
 
 

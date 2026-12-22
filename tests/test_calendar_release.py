@@ -152,7 +152,9 @@ def test_deleting_an_event_that_is_already_gone_says_so(env):
     """protects=D5-3: a delete of a gone event is not reported as done; fails_when=it ends sent; no_claim=none."""
     cal, server = env
     server.events["home"]["bc1.ics"] = (EVENT.format(uid="bc1", org=ME), '"e900"')
-    r = cal.delete_event("bc1")
+    preview = cal.delete_event("bc1")                    # upstream 0.14.0: a permanent delete previews first (#145)
+    assert preview["deleted"] is False and preview["confirm_token"]
+    r = cal.delete_event("bc1", confirm_token=preview["confirm_token"])
     assert r["status"] == "queued_for_owner_approval"
     del server.events["home"]["bc1.ics"]
     with pytest.raises(Rechecked):

@@ -437,6 +437,18 @@ def _text(comp: icalendar.Component, key: str) -> str | None:
     return None if v is None else str(v)
 
 
+def _import_uid(comp: icalendar.Component) -> str:
+    """The uid an imported event is stored under: its own when it has one. An event without one (rare; the format
+    requires a uid) gets one derived from its contents — everything but the DTSTAMP, which changes between exports of
+    the same event — so importing the same file twice still finds it and skips it, instead of duplicating it."""
+    uid = _text(comp, "uid")
+    if uid:
+        return uid
+    raw = comp.to_ical().decode("utf-8", "replace")
+    stable = "\n".join(line for line in raw.splitlines() if not line.startswith("DTSTAMP"))
+    return f"{uuid.uuid5(uuid.NAMESPACE_URL, f'icloud-mcp:import:{stable}')}@icloud-mcp"
+
+
 def _dt(comp: icalendar.Component, key: str) -> Any:
     """A date property's value, or None when it is missing or unreadable. icalendar keeps a malformed date (a stranger's
     invitation can carry one) as a placeholder that raises on access."""
@@ -1384,6 +1396,127 @@ class CalendarService:
             out["hint"] = f"Descriptions are cut at {_DESCRIPTION_CHARS} characters; calendar_get_event returns the whole text."
         return out
 
+    def export_events(self, start: str | None = None, end: str | None = None, *, calendar: str | None = None) -> dict[str, Any]:
+        """The events of one or all calendars in a range as one iCalendar document: the stored events as they are
+        (a series stays a series, with its rule and exceptions), so the file imports back as the same events."""
+        tz = get_tz(self.s.default_timezone)
+        s_val, _ = parse_range_bound(start or "today", tz)
+        if end:
+            e_val, e_is_date = parse_range_bound(end, tz)
+        else:
+            e_val, e_is_date = _as_dt(s_val, tz).date(), True         # the start's whole day, as in list_events
+        s_dt = _as_dt(s_val, tz)
+        e_dt = _as_dt(e_val, tz) + (timedelta(days=1) if e_is_date else timedelta())
+        if e_dt <= s_dt:
+            raise CalendarError("end must be after start.")
+        if e_dt - s_dt > timedelta(days=800):
+            raise CalendarError("Range too large; export at most ~2 years at a time.")
+        out = icalendar.Calendar()
+        out.add("prodid", "-//icloud-mcp//EN")
+        out.add("version", "2.0")
+        seen_events: set[tuple[str, str]] = set()
+        seen_zones: set[str] = set()
+        names: list[str] = []
+        not_read: list[str] = []
+        count = 0
+        with self._principal() as p:
+            for cal in self._pick(p, calendar):
+                name = self._cal_name(cal)
+                names.append(name)
+                try:
+                    objects = cal.search(start=s_dt, end=e_dt, event=True, expand=False)
+                except Exception:  # noqa: BLE001 - one unreadable calendar must not sink the whole export
+                    not_read.append(name)
+                    continue
+                for obj in objects:
+                    try:
+                        parsed = icalendar.Calendar.from_ical(obj.data or "")
+                    except Exception:  # noqa: BLE001 - an unreadable object is left out, as in search
+                        continue
+                    for zone in parsed.walk("VTIMEZONE"):
+                        tzid = str(zone.get("tzid") or "")
+                        if tzid and tzid not in seen_zones:
+                            seen_zones.add(tzid)
+                            out.add_component(zone)
+                    for comp in parsed.walk("VEVENT"):
+                        if not readable_event(comp):
+                            continue
+                        key = (str(comp.get("uid") or ""), str(comp.get("recurrence-id") or ""))
+                        if key in seen_events:
+                            continue
+                        seen_events.add(key)
+                        out.add_component(comp)
+                        count += 1
+                        if count > 5000:
+                            raise CalendarError("More than 5000 events in that range; export a shorter range.")
+        return {"ics": self._serialize(out), "events": count, "calendars": names,
+                "range": {"start": s_dt.isoformat(), "end": e_dt.isoformat()}, "notice": UNTRUSTED_NOTICE,
+                **({"not_read": sorted(not_read), "warning": "These calendars could not be read, so their events are "
+                     "missing from the export: " + ", ".join(sorted(not_read))} if not_read else {})}
+
+    def import_events(self, ics_text: str, *, calendar: str | None = None, confirm: bool = False) -> dict[str, Any]:
+        """Bring the events of an iCalendar file into one calendar, in two calls like every write that cannot be
+        undone: the first call only previews (what would be created, what is already there), the second — with
+        confirm=true — writes. Guests and the organizer are never carried over: importing sends no invitations,
+        whatever the server's invite settings say."""
+        if len(ics_text) > 2_000_000:
+            raise CalendarError("That file is too large to import (over 2 MB of text).")
+        try:
+            parsed = icalendar.Calendar.from_ical(ics_text)
+        except Exception:  # noqa: BLE001 - any parse failure is the same answer
+            raise CalendarError("That is not a readable iCalendar file.") from None
+        events = parsed.walk("VEVENT")
+        if not events:
+            raise CalendarError("That file holds no events.")
+        if len(events) > 200:
+            raise CalendarError(f"That file holds {len(events)} events; import at most 200 at a time.")
+        groups: dict[str, list[icalendar.Component]] = {}
+        for comp in events:
+            groups.setdefault(_import_uid(comp), []).append(comp)
+        with self._principal() as p:
+            cals = self._pick(p, calendar)
+            if not cals:
+                raise CalendarError("No event calendars found on this account.")
+            cal = cals[0] if calendar else self._default_calendar(cals)
+            name = self._cal_name(cal)
+            existing = {uid for uid in groups if self._by_href(cal, uid) is not None}
+            preview = [{"uid": _text(comp, "uid") or uid, "summary": _text(comp, "summary") or "(no title)",
+                        "start": _iso(_dt(comp, "dtstart")), "end": _iso(_dt(comp, "dtend")),
+                        "recurring": comp.get("rrule") is not None,
+                        "guests_not_carried_over": len(_as_list(comp.get("attendee"))),
+                        "already_on_calendar": uid in existing}
+                       for uid, comps in groups.items() for comp in comps]
+            base = {"calendar": name, "events": preview, "count": len(preview),
+                    "would_create": sum(1 for uid in groups if uid not in existing),
+                    "already_on_calendar": len(existing), "notice": UNTRUSTED_NOTICE}
+            if not confirm:
+                return {**base, "imported": False,
+                        "note": "Nothing was imported. Show the owner this preview; call again with confirm=true "
+                                "to create the events that are not already on the calendar."}
+            created: list[str] = []
+            for uid, comps in groups.items():
+                if uid in existing:
+                    continue
+                wrapper = icalendar.Calendar()
+                wrapper.add("prodid", "-//icloud-mcp//EN")
+                wrapper.add("version", "2.0")
+                for zone in parsed.walk("VTIMEZONE"):
+                    wrapper.add_component(zone)
+                for comp in comps:
+                    for key in ("attendee", "organizer"):
+                        if key in comp:
+                            del comp[key]
+                    if _text(comp, "uid") != uid:
+                        _replace(comp, "uid", uid)
+                    if comp.get("dtstamp") is None:
+                        comp.add("dtstamp", datetime.now(timezone.utc))
+                    wrapper.add_component(comp)
+                self._tl.mutated = True              # from here on a transport error must not be retried
+                cal.save_event(self._serialize(wrapper))
+                created.append(uid)
+            return {**base, "imported": True, "created": len(created), "uids": created,
+                    "note": "Guests and organizers were not carried over, so nobody was invited."}
+
     @staticmethod
     def _listed(comp: icalendar.Component, name: str, fields: str) -> dict[str, Any]:
         """One listed event. all_day and has_attendees only when true. An occurrence of a series always says so (an edit
@@ -2246,13 +2379,22 @@ class CalendarService:
 
     @_reconnecting
     def delete_event(self, uid: str, calendar: str | None = None, *, occurrence_start: str | None = None,
-                     timezone_name: str | None = None) -> dict[str, Any]:
+                     timezone_name: str | None = None, confirm_token: str | None = None) -> dict[str, Any]:
         with self._principal() as p:
             cal, obj = self._find(p, uid, calendar)
             parsed = icalendar.Calendar.from_ical(obj.data)
             if occurrence_start is not None:
                 master = self._master(parsed)
                 rid, override = self._occurrence_id(parsed, occurrence_start, get_tz(timezone_name or self.s.default_timezone))
+                summary = str(master.get("summary") or "")
+                if confirm_token is None:      # two-step delete: preview first, token bound to this occurrence
+                    return {"deleted": False,
+                            "event": {"uid": uid, "summary": summary, "calendar": self._cal_name(cal),
+                                      "occurrence_only": True, "occurrence_start": occurrence_start},
+                            "confirm_token": make_confirm_token("event", uid, summary, occurrence_start),
+                            "note": "Cancelling this occurrence cannot be undone. Show the owner the event and call again with this confirm_token only on their yes."}
+                if (why := confirm_problem(confirm_token, "event", uid, summary, occurrence_start)):
+                    raise CalendarError(why)
                 held = self._refuse_invites(existing=self._guests(parsed, override if override is not None else master))
                 if override is not None:
                     parsed.subcomponents.remove(override)
@@ -2266,8 +2408,15 @@ class CalendarService:
                         "summary": str(master.get("summary") or ""), "calendar": self._cal_name(cal),
                         "note": "Only this occurrence was cancelled; the rest of the series is unchanged."}
             master = self._master(parsed)
-            held = self._refuse_invites(existing=self._guests(parsed, master))
             summary = str(master.get("summary") or "")
+            if confirm_token is None:          # two-step delete: preview first, token bound to the event as read
+                return {"deleted": False,
+                        "event": {"uid": uid, "summary": summary, "calendar": self._cal_name(cal)},
+                        "confirm_token": make_confirm_token("event", uid, summary, ""),
+                        "note": "Deleting this event cannot be undone. Show the owner the event and call again with this confirm_token only on their yes."}
+            if (why := confirm_problem(confirm_token, "event", uid, summary, "")):
+                raise CalendarError(why)
+            held = self._refuse_invites(existing=self._guests(parsed, master))
             if held and self._hold:
                 return {**self._queue("delete", cal=cal, ics=obj.data, uid=uid, ev=master, obj=obj), "deleted": False}
             self._tl.mutated = True

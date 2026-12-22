@@ -2036,6 +2036,8 @@ Effort, estimated and not measured: about 480 min of work (store, rule and use t
 
 ## Merging upstream
 
+The fork's base is upstream release 0.14.1 (merged 2026-12-22).
+
 The old module paths are aliases now, so git does not see `outbox.py` and `audit.py` as moved. A change upstream makes to either
 arrives as a conflict on the alias file. Keep the alias and carry the change into `gate/` by hand; resolving the conflict either
 way without that drops the change silently (keeping the alias) or brings back a second copy of the module (taking upstream's

@@ -2,34 +2,82 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.epinethrone/icloud-mcp",
   "title": "iCloud",
-  "description": "iCloud Mail, Calendar, Contacts, Reminders, Notes and Drive. Approval-first, self-hosted or local.",
+  "description": "iCloud Mail, Calendar, Contacts, Reminders, Notes, Drive, Maps, Messages, Health and Photos.",
   "repository": {
     "url": "https://github.com/epinethrone/icloud-mcp",
     "source": "github"
   },
-  "websiteUrl": "https://github.com/epinethrone/icloud-mcp",
-  "version": "0.13.0",
+  "websiteUrl": "https://epinethrone.github.io/icloud-mcp/",
+  "version": "0.14.1",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "icloud-mcp-server",
-      "version": "0.13.0",
+      "version": "0.14.1",
       "runtimeHint": "uvx",
-      "transport": { "type": "stdio" },
+      "transport": {
+        "type": "stdio"
+      },
       "packageArguments": [
-        { "type": "positional", "value": "--local", "description": "Run over stdio for a desktop client on this computer." }
+        {
+          "type": "positional",
+          "value": "--local",
+          "description": "Run over stdio for a desktop client on this computer."
+        }
       ],
       "environmentVariables": [
-        { "name": "ICLOUD_USERNAME", "description": "Your Apple Account email.", "isRequired": true },
-        { "name": "ICLOUD_APP_PASSWORD", "description": "An app-specific password from account.apple.com (not your Apple password).", "isRequired": true, "isSecret": true },
-        { "name": "ICLOUD_DISPLAY_NAME", "description": "Name shown on mail you send." },
-        { "name": "DEFAULT_TIMEZONE", "description": "IANA timezone for calendar times, e.g. Europe/Berlin.", "default": "UTC" },
-        { "name": "SEND_REQUIRES_APPROVAL", "description": "true: mail Claude sends is saved to Drafts for you to send. false: sent directly.", "default": "true", "choices": ["true", "false"] },
-        { "name": "AGENT_NOTES_FILE", "description": "Path to a file with your own rules for agents, added to the instructions." },
-        { "name": "OWNER_ADDRESSES", "description": "Your aliases, comma-separated, so invitations to them count as yours." },
-        { "name": "WARMUP_ON_START", "description": "Sign in to mail, calendar and contacts in the background at start.", "default": "true", "choices": ["true", "false"] },
-        { "name": "TOOL_WORKERS", "description": "Tool calls that can run at the same time.", "default": "8" }
+        {
+          "name": "ICLOUD_USERNAME",
+          "description": "Your Apple Account email.",
+          "isRequired": true
+        },
+        {
+          "name": "ICLOUD_APP_PASSWORD",
+          "description": "An app-specific password from account.apple.com (not your Apple password).",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "ICLOUD_DISPLAY_NAME",
+          "description": "Name shown on mail you send."
+        },
+        {
+          "name": "DEFAULT_TIMEZONE",
+          "description": "IANA timezone for calendar times, e.g. Europe/Berlin.",
+          "default": "UTC"
+        },
+        {
+          "name": "SEND_REQUIRES_APPROVAL",
+          "description": "true: mail Claude sends is saved to Drafts for you to send. false: sent directly.",
+          "default": "true",
+          "choices": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "AGENT_NOTES_FILE",
+          "description": "Path to a file with your own rules for agents, added to the instructions."
+        },
+        {
+          "name": "OWNER_ADDRESSES",
+          "description": "Your aliases, comma-separated, so invitations to them count as yours."
+        },
+        {
+          "name": "WARMUP_ON_START",
+          "description": "Sign in to mail, calendar and contacts in the background at start.",
+          "default": "true",
+          "choices": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "TOOL_WORKERS",
+          "description": "Tool calls that can run at the same time.",
+          "default": "8"
+        }
       ]
     }
   ]

@@ -77,7 +77,7 @@ CalDAV, CardDAV) and an app-specific password. Everything runs on your computer;
 **Approval-first by default:** mail Claude writes is saved to your Drafts for you to send, calendar invitations to other
 people are off, and deletes go to the Trash. Text from emails, events and contacts is treated as untrusted data.
 
-Reminders, Notes and iCloud Drive need the optional Mac helper, see the project README."""
+Reminders, Notes, iCloud Drive, Maps, Messages, Health and Photos need the optional Mac helper, see the project README."""
 
 
 def version() -> str:

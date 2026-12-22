@@ -447,10 +447,13 @@ def _attach(msg: EmailMessage, att: dict[str, Any], max_bytes: int) -> None:
         msg.add_attachment(_placeholder_text(filename), maintype="application", subtype="x-icloud-mcp-pending", filename=filename)
         msg.get_payload()[-1][PENDING_HEADER] = att["_pending"]
         return
-    if att.get("content_base64") is None:
-        raise MailError(f"Attachment '{filename}' has no content_base64. Pass the file's bytes base64-encoded.")
+    encoded = att.get("content_base64")
+    if not isinstance(encoded, str):
+        raise MailError(f"Attachment '{filename}': content_base64 is missing or not text. Pass the file's bytes base64-encoded.")
+    if len(encoded) > 4 * ((max_bytes + 2) // 3):   # longer than the largest allowed file can encode to: refuse before decoding it all
+        raise MailError(f"Attachment '{filename}' is over the limit of {max_bytes} bytes (MAX_ATTACHMENT_BYTES); it was refused before decoding. Send a smaller file.")
     try:
-        data = base64.b64decode(att["content_base64"], validate=False)
+        data = base64.b64decode(encoded, validate=False)
     except Exception as e:  # noqa: BLE001
         raise MailError(f"Attachment '{filename}': invalid base64 ({e}). Pass the file's bytes base64-encoded.") from e
     if len(data) > max_bytes:

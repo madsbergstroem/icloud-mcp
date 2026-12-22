@@ -8,6 +8,8 @@
 --track:#15253a;--info:#15253a;--info-text:#9ecbff;--ok-bg:#172a1d;--ok:#3fc07a;--ok-ink:#3fc07a;--warn-bg:#2a2212;--warn:#f0b75a;--err-bg:#2c1a20;
 --err:#e5566f;--err-ink:#e5566f;--knob:#fff;--knob-shadow:#0008;--seg-on:#3a3f45}}
 *{box-sizing:border-box}
+/* read by screen readers, not shown */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 body{font:16px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:var(--sheet);color:var(--text);margin:0;-webkit-text-size-adjust:100%}
 a{color:var(--accent-text)}
 h1,h2,h3{margin:0;text-wrap:balance}
@@ -71,12 +73,13 @@ background:var(--bg);border-bottom:1px solid var(--line)}
 /* waiting list on the overview */
 .waits{width:100%;border-collapse:collapse;font-size:15px}
 .waits th{font-size:12px;font-weight:400;color:var(--muted);text-align:left;padding:4px 12px 6px 0}
-.waits td{padding:12px 12px 12px 0;border-top:1px solid var(--quiet);vertical-align:middle}
+.waits td,.waits tbody th{padding:12px 12px 12px 0;border-top:1px solid var(--quiet);vertical-align:middle}
+.waits tbody th{font-size:inherit;font-weight:inherit;color:inherit;text-align:left}
 .waits td:last-child{padding-right:0;text-align:right}
 .waits b{font-weight:500;display:block}
 .waits .row-sub{display:block}
 @media (max-width:639px){.waits thead,.waits td:nth-child(2){display:none}.waits tr{display:block;border-top:1px solid var(--quiet);padding:12px 0}
-.waits tr:first-child{border-top:0}.waits td{display:block;border:0;padding:0}.waits td+td{margin-top:8px}.waits td:last-child{text-align:left}}
+.waits tr:first-child{border-top:0}.waits td,.waits tbody th{display:block;border:0;padding:0}.waits td+td{margin-top:8px}.waits td:last-child{text-align:left}}
 /* approvals: the list and the selected request */
 .split{display:grid;gap:12px;align-items:start}
 .queue{display:flex;flex-direction:column;padding:6px}
@@ -124,6 +127,8 @@ background:var(--card);color:var(--text);text-decoration:none;display:inline-fle
 .btn[disabled]{opacity:.5;cursor:default}
 .btn svg{width:20px;height:20px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
+#request{scroll-margin-top:16px}
 /* forms */
 .field{display:flex;flex-direction:column;gap:6px}
 .field label{font-size:14px;font-weight:500}
@@ -234,7 +239,7 @@ main{padding:0 24px 32px}
 .banner[hidden]{display:none}
 .banner .when{margin-left:auto;font-size:13px;opacity:.8;flex:none}
 .fresh{background:var(--info)}
-.waits tr.fresh td:first-child{border-radius:6px 0 0 6px}
+.waits tr.fresh th{border-radius:6px 0 0 6px;padding-left:8px;padding-right:8px}
 .waits tr.fresh td:last-child{border-radius:0 6px 6px 0}
 .waits tr.fresh td{padding-left:8px;padding-right:8px}
 .new{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:9px;background:var(--accent);color:var(--on-primary);font-size:11px;font-weight:600;margin-left:6px;vertical-align:1px}
@@ -243,8 +248,8 @@ main{padding:0 24px 32px}
 /* waiting list on the overview: the request opens in place and is approved in its row */
 .waits summary{cursor:pointer;list-style:none}
 .waits summary::-webkit-details-marker{display:none}
-.waits summary b::before{content:"▸";display:inline-block;width:14px;color:var(--muted);font-weight:400}
-.waits details[open] summary b::before{content:"▾"}
+.waits summary b::before{content:"▸";content:"▸"/"";display:inline-block;width:14px;color:var(--muted);font-weight:400}
+.waits details[open] summary b::before{content:"▾";content:"▾"/""}
 .waits .preview{display:flex;flex-direction:column;gap:8px;margin:10px 0 2px 14px}
 .acts{display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 @media (max-width:639px){.acts{justify-content:flex-start}}

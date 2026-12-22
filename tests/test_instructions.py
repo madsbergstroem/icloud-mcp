@@ -12,7 +12,7 @@ from icloud_mcp import instructions as instr_mod
 from icloud_mcp.config import Settings
 from icloud_mcp.server import apply_tool_filter, create_server
 
-CAP = 11100   # 10,500 before approval_withdraw: its map line and its one rule take about 315 characters. 10,800 before icloud_list_accounts (its map line, about 60) and messages_archive_chat (map line and rule, about 240, only where a plugin reads chats). 0.12.1: the WHICH TOOL map (about 2,600 characters with every area on) is worth its context
+CAP = 12800   # 0.12.1: the WHICH TOOL map (about 2,600 characters with every area on) is worth its context; raised for the notes depth tools (helper 0.9.6), the section and subtask tools (helper 0.9.7) and the reminders extras tools (helper 0.9.8) (12,200 upstream). Fork: +600 for approval_withdraw (its map line and its one rule, about 315 characters), icloud_list_accounts (its map line, about 60) and messages_archive_chat (map line and rule, about 240, only where a plugin reads chats)
 
 
 @pytest.fixture
@@ -131,7 +131,7 @@ def test_the_tool_map_names_every_tool_and_only_real_ones(monkeypatch, tmp_path)
     named = set(re.findall(r"\b(?:mail|calendar|contacts|reminders|notes|drive|maps|imessage|messages|health|shortcuts|icloud)_[a-z_]+", text)) - {"calendar_event"}
     assert tools <= set(re.findall(r"\b[a-z]+_[a-z_]+", tool_map)), sorted(tools - set(re.findall(r"\b[a-z]+_[a-z_]+", tool_map)))
     assert named <= tools, sorted(named - tools)
-    assert len(tool_map) < 3500                                       # a map, not a manual
+    assert len(tool_map) < 3900                                       # a map, not a manual; raised for the notes depth and reminders sections lines (3,600 upstream); fork: +300 for the approval, accounts and messages lines
 
 
 def test_the_tool_map_shrinks_with_the_tool_set(monkeypatch, tmp_path):

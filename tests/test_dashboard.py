@@ -5,6 +5,7 @@ import contextlib
 import json
 import re
 import time
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -105,6 +106,7 @@ async def test_the_old_page_addresses_lead_into_the_app(web):
             assert r.status_code == 303 and r.headers["location"] == to, path
 
 
+
 async def test_password_sign_in_sets_a_strict_cookie_and_wrong_passwords_lock_out(web):
     app, mcp, provider, _ = web()
     async with client(app) as c:
@@ -120,7 +122,7 @@ async def test_password_sign_in_sets_a_strict_cookie_and_wrong_passwords_lock_ou
     token = cookie.split(";")[0].split("=", 1)[1]
     assert token not in json.dumps(stored)                      # only the hash is on disk
     for _ in range(9):
-        provider.record_failure()
+        provider.record_failure("127.0.0.1")           # the address this harness presents as; the wrong attempt above was the tenth
     async with client(app) as c:
         r = await c.post("/dashboard/api/signin", json={"password": PASSWORD}, headers=SAME)
         assert r.status_code == 429
@@ -251,6 +253,34 @@ async def test_registering_a_passkey_needs_a_recent_sign_in(web):
         assert r.status_code == 403 and r.json() == {"error": "confirm", "confirm": True}
 
 
+def test_client_source_only_trusts_forwarded_headers_from_non_public_peers():
+    from starlette.requests import Request
+
+    from icloud_mcp.auth import client_source
+
+    def req(peer, headers=()):
+        scope = {"type": "http", "method": "POST", "path": "/", "client": (peer, 123),
+                 "headers": [(k.encode(), v.encode()) for k, v in headers]}
+        return Request(scope)
+
+    # privacy-ok: documentation-range and public DNS addresses, no one's address
+    assert client_source(req("127.0.0.1", [("cf-connecting-ip", "203.0.113.9")])) == "203.0.113.9"
+    assert client_source(req("172.16.0.3", [("x-forwarded-for", "203.0.113.9, 10.0.0.1")])) == "203.0.113.9"   # privacy-ok: generic private-range test value
+    assert client_source(req("1.1.1.1", [("cf-connecting-ip", "198.51.100.23")])) == "1.1.1.1"   # a public peer cannot spoof its source
+    assert client_source(req("100.64.0.1")) == "100.64.0.1"     # the shared (tailnet-style) range counts as non-public too
+
+
+async def test_a_lockout_from_another_address_does_not_lock_out_this_one(web):
+    app, mcp, provider, _ = web()
+    for _ in range(10):
+        provider.record_failure("198.51.100.23")       # privacy-ok: documentation-range test address
+    assert not provider.login_allowed("198.51.100.23")
+    assert provider.login_allowed("127.0.0.1")         # a stranger guessing locks only their own address out
+    async with client(app) as c:
+        r = await c.post("/dashboard/api/signin", json={"password": PASSWORD}, headers=SAME)
+        assert r.status_code == 200                     # the app's sign-in (dashboard_api.py) counts per source address too
+
+
 async def test_a_password_lockout_does_not_lock_out_the_passkey(web):
     pytest.importorskip("webauthn")
     app, mcp, provider, _ = web()
@@ -259,7 +289,7 @@ async def test_a_password_lockout_does_not_lock_out_the_passkey(web):
     opts = store.registration_options()
     store.register(opts["ticket"], dev.create(opts["publicKey"]), "Phone")
     for _ in range(10):
-        provider.record_failure()
+        provider.record_failure("127.0.0.1")           # the address this harness presents as
     async with client(app) as c:
         r = await c.post("/dashboard/api/signin", json={"password": PASSWORD}, headers=SAME)
         assert r.status_code == 429 and "or use your passkey" in r.json()["error"]
@@ -354,7 +384,7 @@ async def test_junk_passkey_attempts_neither_lock_the_password_nor_fill_the_log(
         for _ in range(30):
             r = await c.post("/dashboard/passkey/verify", headers=SAME, json={"purpose": "signin", "ticket": "junk", "credential": {}})
             assert r.status_code == 401
-        assert provider.login_allowed()                                              # the password still works
+        assert provider.login_allowed("")                                            # the password still works
         assert (await c.post("/dashboard/api/signin", json={"password": PASSWORD}, headers=SAME)).status_code == 200
     assert len([e for e in d.audit.entries(limit=1000) if e["action"] == "signin.passkey" and not e["ok"]]) == 5
 
@@ -484,6 +514,61 @@ async def test_the_home_screen_icon_and_the_favicon_ride_in_the_shell_so_a_sign_
         assert "/apple-touch-icon.png" not in r.text and 'href="/favicon.ico"' not in r.text   # nothing left for a proxy to intercept
 
 
+async def test_the_home_screen_icon_rides_in_the_page_so_a_sign_in_proxy_cannot_swallow_it(web):
+    """iOS asks for the icon without the session cookie, and a proxy in front answers that with its own login page."""
+    app, *_ = web()
+    async with client(app) as c:
+        assert (await c.get("/apple-touch-icon.png")).status_code == 200        # the route stays for everything else
+        await signed_in(c)
+        r = await c.get("/dashboard")
+        embedded = re.search(r'<link rel="apple-touch-icon" href="data:image/png;base64,([A-Za-z0-9+/=]+)">', r.text)
+        assert embedded and base64.b64decode(embedded.group(1)).startswith(b"\x89PNG")
+        assert "/apple-touch-icon.png" not in r.text                            # nothing left for a proxy to intercept
+        assert "img-src 'self' data:" in r.headers["content-security-policy"]   # and the page is allowed to show it
+
+
+async def test_the_favicon_and_the_app_icons_ride_along_too(web):
+    """Browsers fetch the favicon and the manifest's icons without the cookie: behind a proxy they would be its login page."""
+    app, *_ = web()
+    async with client(app) as c:
+        manifest = await c.get("/dashboard/manifest.webmanifest")
+        icons = {i["sizes"]: i["src"] for i in manifest.json()["icons"]}
+        for size in ("192x192", "512x512"):
+            head, _, data = icons[size].partition(",")
+            assert head == "data:image/png;base64" and base64.b64decode(data).startswith(b"\x89PNG"), size
+        assert manifest.headers["cache-control"] == "public, max-age=86400"     # the pages link it by its version
+        assert (await c.get("/icon-192.png")).status_code == (await c.get("/favicon.ico")).status_code == 200
+        await signed_in(c)
+        r = await c.get("/dashboard")
+        icon = re.search(r'<link rel="icon" href="data:image/x-icon;base64,([A-Za-z0-9+/=]+)">', r.text)
+        assert icon and base64.b64decode(icon.group(1))[:4] == b"\x00\x00\x01\x00"     # an .ico file
+        assert 'href="/favicon.ico"' not in r.text and "/icon-192.png" not in r.text
+        csp = r.headers["content-security-policy"]
+        assert "img-src 'self' data:" in csp and "manifest-src 'self'" in csp   # data: images allowed; the manifest is our own file
+
+
+async def test_a_live_refresh_leaves_the_embedded_icons_out(web):
+    """Upstream 0.14.0 (#121) keeps the ~55 KB of embedded icons out of the page's background refresh. In this fork the app
+    shell carries them once and refreshes through JSON, so neither the live state nor the lists download them again."""
+    app, mcp, *_ = web()
+    queue(mcp)
+    async with client(app) as c:
+        await signed_in(c)
+        assert "data:image/" in (await c.get("/dashboard")).text
+        for path in ("/dashboard/state.json", "/dashboard/api/state", "/dashboard/api/today"):
+            live = await c.get(path, headers={"x-live": "1"})
+            assert live.status_code == 200 and "data:image/" not in live.text, path
+
+
+def test_without_the_icon_files_the_page_and_the_manifest_point_to_the_routes(tmp_path, monkeypatch):
+    import icloud_mcp.dashboard as dash
+    (tmp_path / "manifest.webmanifest").write_text(json.dumps({"icons": [{"src": "/icon-192.png", "type": "image/png"},
+                                                                         {"src": "https://cdn.example.org/x.png"}]}))
+    monkeypatch.setattr(dash, "_STATIC", tmp_path)
+    assert dash._data_uri("icon-180.png", "image/png", "/apple-touch-icon.png") == "/apple-touch-icon.png"
+    assert [i["src"] for i in json.loads(dash._manifest())["icons"]] == ["/icon-192.png", "https://cdn.example.org/x.png"]
+
+
 async def test_the_live_state_changes_when_a_request_arrives_and_does_not_keep_the_session_alive(web):
     app, mcp, _, _ = web()
     d = mcp._icloud_dashboard
@@ -600,3 +685,23 @@ async def test_the_count_of_unrecorded_failures_is_written_when_the_window_ends(
     d.flush_failure_lines(time.time() + 601)                                         # what the timer does at the window's end
     lines = [e for e in d.audit.entries(limit=1000) if e["action"] == "signin.passkey"]
     assert len(lines) == 6 and lines[0]["summary"] == "7 more like this in 10 minutes were not recorded"
+
+
+async def test_approve_at_opens_the_queued_item_also_after_signing_in(web):
+    """Upstream 0.14.0 (#120): approve_at opens the one queued item, also when the owner has to sign in first. Upstream keeps
+    the item through the sign-in page's ?next=; this fork's link names it in the fragment of the app, which signs in on
+    the same page, so the address is never a redirect that could lose it."""
+    app, mcp, *_ = web()
+    queue(mcp, subject="First")
+    r = mail_of(mcp).send(to=["bob@example.org"], subject="Second", body="Hi")
+    link = r["approve_at"].removeprefix(BASE)
+    assert link == f"/dashboard#/item/mail:{r['outbox_id']}"
+    async with client(app) as c:
+        r = await c.get(link.split("#")[0])
+        assert r.status_code == 200 and "<ion-app>" in r.text                  # the app itself, signed out: no redirect drops the fragment
+        old = await c.get(f"/dashboard/approvals?item={link.split('/item/')[1]}")  # upstream's address for the same item
+        assert old.status_code == 303 and old.headers["location"] == link
+        await signed_in(c)
+        key = link.split("/item/")[1].replace("mail:", "external:")              # as app.js itemFromHash reads a mail's link (package 6b)
+        it = (await c.get(f"/dashboard/api/items/{key}")).json()
+        assert it["subject"] == "Second"

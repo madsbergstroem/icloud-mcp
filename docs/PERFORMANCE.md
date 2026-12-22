@@ -404,4 +404,14 @@ was checked against the code.
 
 That is roughly 27,000 more tokens of tool definitions when every area is on, read once per session. Clients that pay for
 every tool on every turn should use `TOOLS` presets (`TOOLS=essential`, `TOOLS=mail,calendar`), which cut the list to the
-tools a task needs. `LIST_BUDGET` in `tests/test_tool_surface.py` moved from 80,000 to 180,000 bytes accordingly.
+tools a task needs. `LIST_BUDGET` in `tests/test_tool_surface.py` moved from 80,000 to 180,000 bytes accordingly, and to
+183,000 when reminders gained a url, tags and a location alarm, to 188,000 when notes gained the two
+attachment tools (`notes_list_attachments`, `notes_get_attachment`), to 200,000 when notes gained nine
+more with helper 0.9.6 (attaching a file, pinning, tags, smart folders and section edits), to 208,000 when reminders gained sections and
+subtasks (five new tools, helper 0.9.7), and to 227,000 when reminders gained the extras (flagged and Urgent states,
+pinned and Groceries lists, smart lists, templates and attachments: fourteen new tools, helper 0.9.8), and to 232,000
+when the five single-item permanent deletes (one reminder, one smart list, one template, one contact, one
+calendar event) each gained a confirm_token parameter and the longer two-step descriptions that go with it
+(helper 0.9.10 for the reminder preview). The parameter-schema budget moved from 56,000 to 57,000 for the same change.
+Both moved again for the calendar import and export tools: the list budget to 234,000 and the parameter-schema
+budget to 57,500.

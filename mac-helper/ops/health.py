@@ -3,7 +3,8 @@
 A Mac cannot read HealthKit, so the data comes from the owner's iPhone: the "Health Export" shortcut writes a text file to iCloud Drive
 (Shortcuts/Health/health-<yyyyMMdd-HHmmss>.txt, in the Shortcuts app's own iCloud folder, NOT the Drive folder the drive_* operations
 work in). Every operation first takes in new or changed files into a private SQLite store on this Mac, then answers from the store with
-daily figures: nothing raw leaves the Mac except one day's detail when asked for.
+daily figures: nothing raw leaves the Mac except one day's detail when asked for. Workouts are not in the shortcut's exports at all:
+they enter the store only from the Health app's own full export, imported by hand (see import_export below), and are kept whole.
 
 File format (one section per Health type; every column one value per line, in the same order as the start dates):
     #health v1 generated=<ISO 8601> input=<the automation's input>
@@ -159,6 +160,10 @@ def connect():
         CREATE INDEX IF NOT EXISTS samples_metric_day ON samples (metric, day);
         CREATE INDEX IF NOT EXISTS samples_file ON samples (file, metric);
         CREATE INDEX IF NOT EXISTS sections_metric ON sections (metric, generated_ts);
+        CREATE TABLE IF NOT EXISTS workouts (file TEXT, activity TEXT, start TEXT, end TEXT, start_ts REAL, end_ts REAL, day TEXT,
+                                            duration_minutes REAL, energy REAL, energy_unit TEXT, distance REAL,
+                                            distance_unit TEXT, source TEXT);
+        CREATE INDEX IF NOT EXISTS workouts_day ON workouts (day);
     """)
     return con
 
@@ -270,8 +275,52 @@ def _hk_iso(s):
     return "%sT%s%s:%s" % m.groups() if m else None
 
 
+def _workout_row(el):
+    """One Workout element -> a row for the workouts table, or None when it has no usable dates. The totals come from the
+    element's own attributes; newer exports carry them as WorkoutStatistics children instead, so those are the fallback.
+    Duration is stored in minutes, however the export wrote it; a duration that is missing or not positive counts as
+    missing, and the elapsed time between the start and end dates is stored instead."""
+    start, end = _hk_iso(el.get("startDate")), _hk_iso(el.get("endDate"))
+    if not start or not end:
+        return None
+    stats = {}
+    for child in el:
+        if child.tag == "WorkoutStatistics" and child.get("sum") is not None:
+            stats[child.get("type") or ""] = (child.get("sum"), child.get("unit"))
+
+    def total(attr, stat_prefix):
+        v, u = el.get(attr), el.get(attr + "Unit")
+        if v is None:
+            for t, pair in stats.items():
+                if t.startswith(stat_prefix):
+                    v, u = pair
+                    break
+        try:
+            return (float(v), u) if v is not None else (None, u)
+        except ValueError:
+            return None, u
+
+    energy, energy_unit = total("totalEnergyBurned", "HKQuantityTypeIdentifierActiveEnergyBurned")
+    distance, distance_unit = total("totalDistance", "HKQuantityTypeIdentifierDistance")
+    s_ts, e_ts = parse_ts(start).timestamp(), parse_ts(end).timestamp()
+    duration = None
+    try:
+        duration = float(el.get("duration")) if el.get("duration") is not None else None
+    except ValueError:
+        duration = None
+    if duration is not None:
+        unit = el.get("durationUnit") or "min"
+        duration = duration / 60 if unit in ("s", "sec") else duration * 60 if unit in ("hr", "h") else duration
+    if duration is None or duration <= 0:
+        duration = (e_ts - s_ts) / 60
+    activity = (el.get("workoutActivityType") or "").removeprefix("HKWorkoutActivityType") or "Workout"
+    return (IMPORT_NAME, activity, start, end, s_ts, e_ts, day_of(start), round(duration, 1), energy, energy_unit,
+            distance, distance_unit, el.get("sourceName") or "")
+
+
 def import_export(path, out=sys.stderr):
-    """Take in Apple Health's own export (the zip, or export.xml): years of history, read as a stream.
+    """Take in Apple Health's own export (the zip, or export.xml): years of history, read as a stream. Records become daily
+    figures; Workout elements are kept whole in their own table (activity, duration, energy, distance).
 
     Health keeps every source's samples, so the iPhone and the Watch both count the same steps. Like the Health app, totals are not
     added across sources: per hour, each source's total is taken and the largest one counts. Daily types become one mean per day,
@@ -289,6 +338,7 @@ def import_export(path, out=sys.stderr):
     else:
         stream = open(path, "rb")
     totals, offsets, daily, hr, sleep, units = {}, {}, {}, [], [], {}
+    workouts = []
     generated, count, root = None, 0, None
     for event, el in ET.iterparse(stream, events=("start", "end")):
         if event == "start":
@@ -332,7 +382,12 @@ def import_export(path, out=sys.stderr):
             el.clear()
             if root is not None and count % 20000 == 0:
                 root.clear()                                         # drop the finished records: the file can be gigabytes
-        elif tag in ("Workout", "ActivitySummary", "Correlation", "ClinicalRecord"):
+        elif tag == "Workout":
+            row = _workout_row(el)
+            if row is not None:
+                workouts.append(row)
+            el.clear()
+        elif tag in ("ActivitySummary", "Correlation", "ClinicalRecord"):
             el.clear()
     if generated is None:
         raise HealthError("this does not look like an Apple Health export (no ExportDate)")
@@ -360,6 +415,9 @@ def import_export(path, out=sys.stderr):
     gen_ts = parse_ts(generated).timestamp()
     con.execute("DELETE FROM samples WHERE file = ?", (IMPORT_NAME,))
     con.execute("DELETE FROM sections WHERE file = ?", (IMPORT_NAME,))
+    con.execute("DELETE FROM workouts WHERE file = ?", (IMPORT_NAME,))
+    if workouts:
+        con.executemany("INSERT INTO workouts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", workouts)
     by_metric = {}
     batch = []
     for metric, start, end, v, text, unit, src in rows:
@@ -380,6 +438,7 @@ def import_export(path, out=sys.stderr):
     con.commit()
     first = con.execute("SELECT MIN(day) FROM samples WHERE file = ?", (IMPORT_NAME,)).fetchone()[0]
     return {"imported": IMPORT_NAME, "export_date": generated, "samples_read": count, "stored": len(rows), "history_from": first,
+            "workouts": len(workouts),
             "metrics": {m: v[2] for m, v in sorted(by_metric.items())}}
 
 
@@ -552,6 +611,54 @@ def op_day(a):
     return {"date": first, "metric": metric, "unit": unit, "value": daily_values(rows).get(first)}
 
 
+def op_workouts(a):
+    """Workouts kept from the full Health export: newest first, optionally bounded by day and activity. The shortcut's
+    exports carry no workouts, so an empty answer means no full export covering the range has been imported."""
+    con = connect()
+    ingest(con)
+
+    def day_arg(name):
+        v = str(a.get(name) or "")[:10]
+        if not v:
+            return None
+        try:
+            return datetime.date.fromisoformat(v).isoformat()
+        except ValueError:
+            raise HealthError("%s must be a date (YYYY-MM-DD)" % name)
+
+    first, last = day_arg("start"), day_arg("end")
+    if first and last:
+        span = (datetime.date.fromisoformat(last) - datetime.date.fromisoformat(first)).days
+        if span < 0:
+            raise HealthError("end is before start")
+        if span > 3662:
+            raise HealthError("at most ten years of workouts at a time")
+    try:
+        limit = int(a.get("limit") or 50)
+    except (TypeError, ValueError):
+        raise HealthError("limit must be a whole number")
+    limit = max(1, min(limit, 500))
+    where, args = [], []
+    if first:
+        where.append("day >= ?")
+        args.append(first)
+    if last:
+        where.append("day <= ?")
+        args.append(last)
+    activity = str(a.get("activity") or "").strip()
+    if activity:
+        where.append("activity LIKE ? ESCAPE '\\'")
+        args.append("%" + activity.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    total = con.execute("SELECT COUNT(*) FROM workouts" + clause, args).fetchone()[0]
+    rows = con.execute("SELECT activity, start, end, duration_minutes, energy, energy_unit, distance, distance_unit, source "
+                       "FROM workouts" + clause + " ORDER BY start_ts DESC LIMIT ?", args + [limit]).fetchall()
+    out = [{"activity": r[0], "start": r[1][:16], "end": r[2][:16], "duration_minutes": r[3],
+            "energy": _round(r[4], 2), "energy_unit": r[5], "distance": _round(r[6], 2), "distance_unit": r[7],
+            "source": r[8] or None} for r in rows]
+    return {"start": first, "end": last, "count": len(out), "total_matching": total, "workouts": out}
+
+
 def op_status(a):
     con = connect()
     got = ingest(con)
@@ -620,7 +727,8 @@ def op_refresh(a):
             "from the latest export", "freshness": freshness(con)}
 
 
-OPS = {"health_summary": op_summary, "health_day": op_day, "health_status": op_status, "health_refresh": op_refresh}
+OPS = {"health_summary": op_summary, "health_day": op_day, "health_workouts": op_workouts, "health_status": op_status,
+       "health_refresh": op_refresh}
 
 
 def main(argv):

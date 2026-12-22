@@ -30,6 +30,9 @@ _KINDS = {
     "BoatReservation": "boat", "TaxiReservation": "taxi", "Event": "event",
 }
 MAX_ITEMS = 20
+MAX_ICS_EVENTS = 100       # VEVENTs read from one .ics part before giving up; the item cap in extract() comes later and is smaller
+MAX_WALK_NODES = 2000      # JSON-LD nodes visited in one document, and the depth below
+MAX_WALK_DEPTH = 40
 MAX_HTML = 2_000_000       # characters of HTML scanned for booking markup; real confirmations are far smaller
 
 
@@ -62,16 +65,23 @@ def _place(v: Any) -> str | None:
     return _text(v.get("name")) or _text(addr) or _text(v.get("iataCode"))
 
 
-def _walk(node: Any):
-    """Every dict in a JSON-LD document, including @graph members and nested lists."""
+def _walk(node: Any, depth: int = 0, budget: list[int] | None = None):
+    """Every dict in a JSON-LD document, including @graph members and nested lists. Bounded in depth and in
+    nodes visited: the item cap in from_json_ld alone would not stop a document nested or repeated to make
+    the walk itself the expensive part."""
+    if budget is None:
+        budget = [MAX_WALK_NODES]
+    if depth > MAX_WALK_DEPTH or budget[0] <= 0:
+        return
+    budget[0] -= 1
     if isinstance(node, list):
         for x in node:
-            yield from _walk(x)
+            yield from _walk(x, depth + 1, budget)
     elif isinstance(node, dict):
         yield node
         for key in ("@graph", "itemListElement", "subReservation"):
             if key in node:
-                yield from _walk(node[key])
+                yield from _walk(node[key], depth + 1, budget)
 
 
 def _event(summary: str, start: Any, end: Any, location: str | None, notes: list[str]) -> dict[str, Any]:
@@ -198,7 +208,9 @@ def from_ics(data: bytes) -> list[dict[str, Any]]:
         return []
     method = _text(cal.get("method"))
     items = []
-    for ev in cal.walk("VEVENT"):
+    for seen, ev in enumerate(cal.walk("VEVENT")):
+        if seen >= MAX_ICS_EVENTS:   # stop early: extract() keeps at most MAX_ITEMS, so a part carrying
+            break                    # thousands of tiny events must not cost a full walk and parse of each
         try:
             items.append(_ics_item(ev, method))
         except Exception:  # noqa: BLE001 - one broken event must not hide the others
