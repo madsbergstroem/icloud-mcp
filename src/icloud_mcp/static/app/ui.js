@@ -52,13 +52,41 @@ export function size(n) {
   return `${(n / 1048576).toFixed(n % 1048576 ? 1 : 0)} MB`;
 }
 
+// Two live regions that exist from the start (one polite, one for errors), outside ion-app so no re-render removes them.
+// A region that appears together with its text is often not read at all; these are already there when the text changes
+// (upstream 0.14.0, #124). Results, errors and newly arrived requests are spoken through them.
+const regions = {};
+export function liveRegions() {
+  for (const [k, live] of [["polite", "polite"], ["urgent", "assertive"]]) {
+    if (regions[k] && regions[k].isConnected) continue;
+    const r = document.createElement("div");
+    r.className = "sr-only";
+    r.setAttribute("aria-live", live);
+    r.setAttribute("aria-atomic", "true");
+    if (live === "assertive") r.setAttribute("role", "alert");
+    document.body.appendChild(r);
+    regions[k] = r;
+  }
+}
+export function announce(text, bad = false) {
+  liveRegions();
+  const r = regions[bad ? "urgent" : "polite"];
+  r.textContent = "";                          // the same text twice in a row is still spoken
+  setTimeout(() => { r.textContent = text; }, 50);
+}
+
 export async function toast(message, opts = {}) {
   const t = document.createElement("ion-toast");
-  Object.assign(t, { message, duration: opts.duration || 3500, position: "bottom", color: opts.bad ? "danger" : undefined,
-    buttons: opts.buttons || [], cssClass: opts.cssClass || "" });
+  Object.assign(t, { message, duration: opts.duration === 0 ? 0 : (opts.duration || 3500), position: "bottom",
+    color: opts.bad ? "danger" : undefined, buttons: opts.buttons || [], cssClass: opts.cssClass || "" });
   if (window.matchMedia("(max-width: 899px)").matches) t.positionAnchor = document.querySelector("ion-tab-bar") || undefined;
   root().appendChild(t);
   await t.present();
+  // The toast's own region appears with its text; it is silenced and the message goes through the standing regions instead,
+  // so it is read once, and an error is read at once.
+  const own = t.shadowRoot && t.shadowRoot.querySelector("[aria-live]");
+  if (own) own.setAttribute("aria-live", "off");
+  announce(message, !!opts.bad);
   return t;
 }
 
