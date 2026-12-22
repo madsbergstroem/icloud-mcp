@@ -546,9 +546,22 @@ class Item extends HTMLElement {
     };
     const onHide = () => { if (document.visibilityState === "hidden") send(true); };
     document.addEventListener("visibilitychange", onHide);
-    toast(`Discarded “${title}”`, { duration: 5000, cssClass: "undo", buttons: [{ text: "Undo", role: "cancel",
+    // The 5 seconds are ours, not the toast's: they stop while Undo has focus or the pointer is on the toast, and start
+    // again from 5 when both have left (upstream 0.14.0, #124). Someone tabbing to Undo is not cut off mid-way.
+    toast(`Discarded “${title}”`, { duration: 0, cssClass: "undo", buttons: [{ text: "Undo", role: "cancel",
       handler: () => { undone = true; app.hidden.delete(key); document.removeEventListener("visibilitychange", onHide); window.dispatchEvent(new Event("icm:changed")); } }] })
-      .then((t) => t.onDidDismiss().then(() => send(false)));
+      .then((t) => {
+        // focus or the pointer may already be on it by the time it has finished appearing
+        const held = { focus: !!(t.shadowRoot && t.shadowRoot.activeElement), hover: t.matches(":hover") };
+        let timer = null;
+        const arm = () => { clearTimeout(timer); timer = null; if (!held.focus && !held.hover) timer = setTimeout(() => t.dismiss(), 5000); };
+        t.addEventListener("focusin", () => { held.focus = true; arm(); });
+        t.addEventListener("focusout", () => { held.focus = false; arm(); });
+        t.addEventListener("pointerenter", () => { held.hover = true; arm(); });
+        t.addEventListener("pointerleave", () => { held.hover = false; arm(); });
+        arm();
+        return t.onDidDismiss().then(() => { clearTimeout(timer); send(false); });
+      });
     this.result = null;
     this.leave();
   }

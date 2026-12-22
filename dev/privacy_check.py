@@ -401,7 +401,9 @@ def main(base: str | None) -> int:
         elif b"\0" not in data[:4096]:
             problems += scan(path, data.decode("utf-8", "replace"), patterns)
     if base:
-        for sha in git("rev-list", f"{base}..HEAD").split():
+        # Only the first-parent line: the commits made here. A merge from upstream brings in commits that are already public
+        # there and cannot be changed without rewriting upstream's history; what they added is in the tree scanned above.
+        for sha in git("rev-list", "--first-parent", f"{base}..HEAD").split():
             email = git("show", "-s", "--format=%ae", sha).strip()
             if not NOREPLY.search(email.lower()):
                 problems.append(f"commit {sha[:8]}: author email is not a GitHub noreply address")

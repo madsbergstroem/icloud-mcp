@@ -110,3 +110,42 @@ def test_jpeg_exif_text_is_extracted():
 def test_jpeg_with_a_lying_length_field_is_safe():
     data = b"\xff\xd8\xff\xe1\xff\xff" + b"Exif\x00\x00short"
     assert pc.embedded_text("x.jpg", data) == ""
+
+
+def _repo(tmp_path, monkeypatch):
+    import subprocess
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PRIVACY_OCR_REQUIRED", raising=False)
+    ours = "fork" + "@" + "users.noreply.github.com"
+    theirs = "upstream" + "@" + "example.org"
+
+    def run(*args, email=ours):
+        env = dict(os.environ, GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL=email, GIT_COMMITTER_NAME="a", GIT_COMMITTER_EMAIL=email)
+        subprocess.run(["git", *args], check=True, capture_output=True, env=env)
+
+    def commit(name, email=ours):
+        (tmp_path / name).write_text("plain text\n")
+        run("add", name, email=email)
+        run("commit", "-q", "-m", name, email=email)
+
+    run("init", "-q", "-b", "main")
+    commit("base.txt")
+    run("tag", "base")
+    run("checkout", "-q", "-b", "upstream")
+    commit("theirs.txt", email=theirs)            # someone else's commit, already public upstream
+    run("checkout", "-q", "main")
+    commit("ours.txt")
+    run("merge", "-q", "--no-ff", "-m", "merge upstream", "upstream")
+    return commit, theirs
+
+
+def test_commits_merged_in_from_upstream_are_not_ours_to_check(tmp_path, monkeypatch, capsys):
+    _repo(tmp_path, monkeypatch)
+    assert pc.main("base") == 0, capsys.readouterr().out
+
+
+def test_our_own_commits_are_still_checked(tmp_path, monkeypatch, capsys):
+    commit, theirs = _repo(tmp_path, monkeypatch)
+    commit("later.txt", email=theirs)             # on our first-parent line: a real problem
+    assert pc.main("base") == 1
+    assert "author email is not a GitHub noreply address" in capsys.readouterr().out
