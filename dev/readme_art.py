@@ -56,7 +56,7 @@ def hero(t: dict) -> str:
 <text x="640" y="392" text-anchor="middle" font-size="84" font-weight="700" fill="{t['ink']}" letter-spacing="-2.5">Your iCloud. <tspan fill="url(#word)">In your AI.</tspan></text>
 <text x="640" y="456" text-anchor="middle" font-size="27" fill="{t['soft']}">Mail, Calendar, Contacts, Reminders, Notes, Drive, Maps, Messages, Health and Photos.</text>
 <text x="640" y="494" text-anchor="middle" font-size="27" fill="{t['soft']}">For Claude, Codex, ChatGPT or any MCP client. It asks before anything leaves.</text>
-<text x="640" y="556" text-anchor="middle" font-size="19" fill="{t['faint']}" letter-spacing="1.5">134 TOOLS  ·  ONE CONNECTOR  ·  RUNS ON YOUR OWN MACHINE</text>
+<text x="640" y="556" text-anchor="middle" font-size="19" fill="{t['faint']}" letter-spacing="1.5">137 TOOLS  ·  ONE CONNECTOR  ·  RUNS ON YOUR OWN MACHINE</text>
 """)
 
 

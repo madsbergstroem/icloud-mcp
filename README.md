@@ -9,7 +9,7 @@
 Mail, Calendar, Contacts, Reminders, Notes, iCloud Drive, Maps, Messages, Health and Photos.<br>
 For Claude, Codex, ChatGPT or any MCP client. It asks before anything leaves.
 
-<sub>134 TOOLS &nbsp;·&nbsp; ONE CONNECTOR &nbsp;·&nbsp; RUNS ON YOUR OWN MACHINE</sub>
+<sub>137 TOOLS &nbsp;·&nbsp; ONE CONNECTOR &nbsp;·&nbsp; RUNS ON YOUR OWN MACHINE</sub>
 
 <br>
 
@@ -358,7 +358,7 @@ Most clients can also ask you before a tool runs (in Claude, "ask before use" pe
 
 ## Tools
 
-**134 tools** at most. 52 for Mail, Calendar, Contacts, the clock and the health check, 79 more with the optional Mac helper (Photos among them; five of those are the Photos write tools, registered only under `ENABLE_PHOTOS_WRITE`), and 2 for Shortcuts you allowlist. Turning on iMessage sending adds one more. Open a section for the details.
+**137 tools** with every built-in area on. 55 for Mail, Calendar, Contacts, the clock, the health check, the list of connected accounts and the two approval tools (`approval_status`, `approval_withdraw`), 79 more with the optional Mac helper (Photos among them; five of those are the Photos write tools, registered only under `ENABLE_PHOTOS_WRITE`), and 2 for Shortcuts you allowlist. Turning on iMessage sending adds one more. An action type for an outside service (such as Beeper) adds `approval_request` and `approval_list_actions`, and a plugin can bring tools of its own. Open a section for the details.
 
 Every name is `area_verb_noun` (`mail_send_message`, `calendar_create_event`). Eleven tools were renamed in 0.7.0 and 36 in 0.12.0 (a verb with no noun, such as `mail_send`) to follow that pattern; `TOOLS` still accepts the old names and logs the new one.
 
