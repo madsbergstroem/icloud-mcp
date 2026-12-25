@@ -192,8 +192,9 @@ class Outbox:
     def finish(self, item_id: str, state: str, reason: str | None = None) -> None:
         """How a claimed request ended, for the store (store.py). This queue already forgot it when it was claimed."""
 
-    def restore(self, q: QueuedMessage) -> None:
-        """Put a claimed item back (used when the send itself failed, so the owner can retry)."""
+    def restore(self, q: QueuedMessage, failed: bool = False) -> None:
+        """Put a claimed item back (used when the send itself failed, so the owner can retry). failed is the store's (store.py);
+        this queue keeps no record of failed attempts."""
         with self._lock:
             self._items[q.id] = q
             self._save()

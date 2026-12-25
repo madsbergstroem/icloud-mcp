@@ -53,6 +53,10 @@ What else holds:
   changes. An expiry's event is written when the store notices it (the lazy expiry above) and carries the time it ran out. A
   version without the ledger changes states without events (a rollback): the first open compares each request's state with
   its last event and writes the missing ones, marked reconciled. The table is new beside the others; the store version stays 2.
+- Failed deliveries (gate/events.py): every approved attempt that did not go out (the executor answered failed, or the service
+  could not be asked about the target first) or may have (unclear, also after a crash) is a row of `delivery_failure` (seq, event id, request, action type, outcome, attempt, time), written in the
+  transaction that puts the request back or ends it. A failed attempt changes no status, so the ledger above does not show it.
+  Metadata only, as there. A row goes when its request's row does. The table is new too, and a version without it writes none.
 - The database and its WAL files are mode 600; a database file others can read stops the start, and so does one written by a
   newer version (PRAGMA user_version).
 - On first start the source's JSON queue file is read into the table and renamed `<name>.migrated`, row by row: an id already
@@ -72,6 +76,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import uuid
 from dataclasses import replace as dc_replace
 from pathlib import Path
 from typing import Any
@@ -152,6 +157,15 @@ CREATE TABLE IF NOT EXISTS status_event (
 CREATE INDEX IF NOT EXISTS status_event_request ON status_event (request_id, seq);
 CREATE TRIGGER IF NOT EXISTS status_event_unchanged BEFORE UPDATE ON status_event
 BEGIN SELECT RAISE(ABORT, 'a status event never changes'); END;
+CREATE TABLE IF NOT EXISTS delivery_failure (
+  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id    TEXT NOT NULL UNIQUE,
+  request_id  TEXT NOT NULL,
+  action_type TEXT,
+  outcome     TEXT NOT NULL CHECK (outcome IN ('failed','unclear')),
+  attempt     INTEGER NOT NULL,
+  at          REAL NOT NULL
+);
 """
 # what keeps a key bound after its request ended; anything else frees it
 _FREEING = "state = 'expired' OR (state = 'discarded' AND outcome_reason IN ('target_changed', 'exported'))"
@@ -285,12 +299,14 @@ class Store:
     def _end(self, item_id: str, state: str, reason: str | None = None) -> None:
         """Inside a transaction: end a request, keep what says what it was, drop its content, and write its status event (edited
         is read before edited_from goes; an expiry carries the time it ran out)."""
-        r = self._db.execute("SELECT source, action_type, expires_at, edited_from FROM request WHERE id = ?", (item_id,)).fetchone()
+        r = self._db.execute("SELECT source, action_type, expires_at, edited_from, attempts FROM request WHERE id = ?", (item_id,)).fetchone()
         now = time.time()
         self._db.execute("UPDATE request SET state = ?, decided_at = ?, outcome_reason = ?, raw = NULL, recipients = NULL, "
                          "followup = NULL, edited_from = NULL WHERE id = ?", (state, now, reason, item_id))
         if r is not None:
             self._event(item_id, state, reason, edited=r["edited_from"] is not None, at=r["expires_at"] if state == "expired" else now, r=r)
+            if state == "unclear":
+                self._failure(item_id, "unclear", r)
         self._db.execute("UPDATE version SET raw = NULL WHERE request_id = ?", (item_id,))
         self._unref(item_id)
 
@@ -354,6 +370,36 @@ class Store:
         with self._lock:
             r = self._db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'status_event'").fetchone()
         return int(r[0]) if r is not None else 0
+
+    # -- failed deliveries (gate/events.py) ----------------------------------------------------------------------------------
+    def _failure(self, item_id: str, outcome: str, r: Any) -> None:
+        """Inside a transaction: record that an attempt failed or may have gone out. r: the request's row (action_type, attempts)."""
+        self._db.execute("INSERT INTO delivery_failure (event_id, request_id, action_type, outcome, attempt, at) VALUES (?,?,?,?,?,?)",
+                         (f"evt_{uuid.uuid4().hex}", item_id, r["action_type"] if self.report_type else None, outcome,
+                          max(1, r["attempts"]), time.time()))
+
+    def failures_after(self, seq: int | None, limit: int, action_types: Any = (), outcomes: Any = (),
+                       not_before: float | None = None) -> tuple[list[dict[str, Any]], int, bool, bool]:
+        """The failed deliveries after seq, oldest first: (rows, seq to go on from, more, skipped). seq None starts at the end.
+        action_types and outcomes narrow the rows; not_before leaves out older ones. skipped: something after seq is not
+        listed because it was dropped with its request or is older than not_before, or seq is past the end (another DATA_DIR),
+        and reading starts at the end. Read in one transaction, so nothing written meanwhile falls between the rows and the seq."""
+        with self._lock, self._tx():
+            r = self._db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'delivery_failure'").fetchone()
+            head = int(r[0]) if r is not None else 0
+            if seq is None or seq > head:
+                return [], head, False, seq is not None
+            floor = float("-inf") if not_before is None else not_before
+            kept = self._db.execute("SELECT COUNT(*) FROM delivery_failure WHERE seq > ? AND at >= ?", (seq, floor)).fetchone()[0]
+            where, args = "seq > ? AND at >= ?", [seq, floor]
+            for column, values in (("action_type", action_types), ("outcome", outcomes)):
+                if values:
+                    where += f" AND {column} IN ({','.join('?' * len(values))})"
+                    args += values
+            rows = [dict(x) for x in self._db.execute(f"SELECT * FROM delivery_failure WHERE {where} ORDER BY seq LIMIT ?", (*args, limit + 1))]
+        more = len(rows) > limit
+        rows = rows[:limit]
+        return rows, rows[-1]["seq"] if more else head, more, kept < head - seq      # a seq is given once and none is left out
 
     # -- blobs (package 6b) -----------------------------------------------------------------------------------------------
     def stage(self, data: bytes) -> str:
@@ -480,6 +526,7 @@ class Store:
                         self._db.execute("DELETE FROM version WHERE request_id NOT IN (SELECT id FROM request)")
                         self._db.execute("DELETE FROM blob_ref WHERE request_id NOT IN (SELECT id FROM request)")
                         self._db.execute("DELETE FROM status_event WHERE request_id NOT IN (SELECT id FROM request)")
+                        self._db.execute("DELETE FROM delivery_failure WHERE request_id NOT IN (SELECT id FROM request)")
                         self._gc()
         except sqlite3.OperationalError as e:
             log.warning("approval store: expiry skipped this time (%s)", type(e).__name__)
@@ -577,14 +624,17 @@ class Store:
             if self._db.execute("SELECT 1 FROM request WHERE id = ? AND state = 'executing'", (item_id,)).fetchone():
                 self._end(item_id, state, reason)
 
-    def restore(self, q: QueuedMessage) -> None:
+    def restore(self, q: QueuedMessage, failed: bool = False) -> None:
         """The executor answered failed (or the claim was for a version the owner did not look at): it waits again. Past its
-        expiry it ends expired instead, reported once like any other expiry."""
+        expiry it ends expired instead, reported once like any other expiry. failed: the approved attempt did not go
+        out, which is recorded as a failed delivery; an edit in the moment of approval is none."""
         lapsed = False
         with self._lock, self._tx():
             r = self._db.execute("SELECT * FROM request WHERE id = ? AND state = 'executing'", (q.id,)).fetchone()
             if r is None:
                 return
+            if failed:
+                self._failure(q.id, "failed", r)
             if r["expires_at"] <= time.time():
                 self._end(q.id, "expired")
                 lapsed = True
