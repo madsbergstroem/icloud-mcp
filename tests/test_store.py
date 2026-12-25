@@ -634,7 +634,7 @@ def test_the_export_writes_waiting_calendar_changes_back_for_the_previous_versio
 
 
 # -- mail (package 6a) ------------------------------------------------------------------------------------------------------------
-MAIL = b"From: me@icloud.com\r\nTo: jana@example.org\r\nSubject: Lunch\r\nMessage-ID: <m1@icloud.com>\r\n\r\nSee you at noon.\r\n"
+MAIL = b"From: me@icloud.com\r\nTo: jana@example.org\r\nSubject: Lunch\r\nMessage-ID: <m1@example.org>\r\n\r\nSee you at noon.\r\n"
 
 
 @pytest.mark.parametrize("how", ["sent", "unclear", "discarded"])

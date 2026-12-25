@@ -334,7 +334,9 @@ def test_calendar_crud_and_recurrence(cal):
     again = cal.list_events("2026-09-21", "2026-10-31")
     assert len([e for e in again["events"] if e["uid"] == uid]) == 4
 
-    assert cal.delete_event(uid)["deleted"] is True
+    preview = cal.delete_event(uid)
+    assert preview["deleted"] is False
+    assert cal.delete_event(uid, confirm_token=preview["confirm_token"])["deleted"] is True
     with pytest.raises(CalendarError):
         cal.get_event(uid)
 
@@ -363,7 +365,8 @@ def test_an_all_day_series_expands_to_dates(cal):
         occ = [e for e in cal.list_events("2026-10-01", "2026-10-31")["events"] if e["uid"] == uid]
         assert [e["start"] for e in occ] == ["2026-10-05", "2026-10-12", "2026-10-19"]
     finally:
-        cal.delete_event(uid)
+        preview = cal.delete_event(uid)
+        cal.delete_event(uid, confirm_token=preview["confirm_token"])
     assert cal.list_events("2026-09-21", "2026-10-31")["total"] == 0
 
 
@@ -373,7 +376,8 @@ def test_calendar_all_day_and_errors(cal):
     assert len(ev) == 1 and ev[0]["all_day"] is True and ev[0]["end"] == "2026-10-04"
     cal.update_event(uid, end="2026-10-05")
     assert cal.get_event(uid)["end"] == "2026-10-06"
-    cal.delete_event(uid)
+    preview = cal.delete_event(uid)
+    cal.delete_event(uid, confirm_token=preview["confirm_token"])
     with pytest.raises(CalendarError):
         cal.list_events("2026-10-05", "2026-10-01")
     with pytest.raises(CalendarError):

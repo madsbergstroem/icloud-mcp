@@ -144,6 +144,22 @@ async def test_view_only_shows_but_does_not_change(web):  # noqa: F811
     assert not path.exists()
 
 
+async def test_read_only_makes_settings_view_only(web):  # noqa: F811
+    """Upstream 0.14.0 (#147): READ_ONLY restrains the dashboard too. Upstream checks its settings pages; this fork's
+    settings live in the app, so the same is checked on the app's settings API."""
+    app, mcp, _, _ = web(READ_ONLY="true")
+    path = mcp._icloud_dashboard.sessions.path.parent / "settings.json"
+    async with client(app) as c:
+        token = await signed_in(c)
+        st = (await c.get("/dashboard/api/settings")).json()
+        assert st["editable"] is False and field(st, "mail", "MAX_RECIPIENTS")["value"]
+        r = await c.post("/dashboard/api/settings/mail", headers=api(token), json={"values": {"MAX_RECIPIENTS": "3"}})
+        assert r.status_code == 403
+        r = await c.post("/dashboard/api/settings/restart", headers=api(token), json={})
+        assert r.status_code == 403                                  # restarting to apply settings is a settings change too
+    assert not path.exists()
+
+
 async def test_settings_can_be_left_out(web):  # noqa: F811
     app, *_ = web(DASHBOARD_SETTINGS="off")
     async with client(app) as c:

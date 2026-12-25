@@ -19,5 +19,16 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      - name: No private addresses, home paths or secrets
+      - name: Install OCR, so images are scanned rather than skipped
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr fonts-dejavu-core
+          pip install pillow
+      - name: Gate self-test (fake canary only, no real data)
+        run: python dev/privacy_check.py --self-test
+      - name: No private addresses, home paths, secrets or personal data
+        env:
+          # The real names and addresses the gate looks for. A secret, never a file in this repo:
+          # publishing the list would publish the data.
+          PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}
+          PRIVACY_OCR_REQUIRED: "1"   # an image this job cannot OCR fails the check, never a silent skip
         run: python dev/privacy_check.py ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}

@@ -9,13 +9,15 @@ import pytest
 from icloud_mcp.config import Settings
 from icloud_mcp.server import create_server, slim_schema
 
-SCHEMA_BUDGET = 52000       # raised for 0.9.0 and 0.10.0 (about 21 new tools), see docs/PERFORMANCE.md
-LIST_BUDGET = 186400        # the whole tools/list result: the full-description change gave every tool a full description (use, parameters, behavior,
-                            # returns, errors) for agents and registry scoring, 80,000 before; see docs/PERFORMANCE.md.
-                            # 182,500 for approval_status, the one tool that answers how a queued request ended (about 2,000 characters);
-                            # 185,300 for approval_withdraw, the one tool that takes a waiting request back (about 2,500 bytes with its schema);
-                            # 186,400 for icloud_list_accounts, every account of the hub in one call (about 1,000 bytes). messages_archive_chat is
-                            # only listed where a plugin reads chats, so it is not in this server (test_hub_tools checks its own surface)
+SCHEMA_BUDGET = 58200       # 57,500 upstream; fork: +700, its three tools approval_status, approval_withdraw and icloud_list_accounts add about 800 (58,147 measured after the 0.14.1 merge). Raised for 0.9.0 and 0.10.0 (about 21 new tools), for the notes depth tools (helper 0.9.6), for the reminders sections and extras tools (helpers 0.9.7 and 0.9.8) and for the confirm_token parameter on the five single-item permanent deletes (helper 0.9.10) and for the calendar import and export tools, see docs/PERFORMANCE.md
+LIST_BUDGET = 240400        # the whole tools/list result: the full-description change gave every tool a full description (use, parameters, behavior,
+                            # returns, errors) for agents and registry scoring, 80,000 before; raised for reminders gaining a url, tags and a
+                            # location alarm (13 new parameters), for notes gaining two attachment tools, for helper 0.9.6 (notes gaining nine
+                            # tools: attach, pin, tags, smart folders and section edits), for the five section and subtask tools (helper 0.9.7),
+                            # and for the fourteen reminders extras tools (helper 0.9.8), and for the calendar import and export tools; see docs/PERFORMANCE.md
+                            # Fork: +6,400 on top of upstream's 234,000 (240,205 measured after the 0.14.1 merge): approval_status (about 2,000 characters), approval_withdraw (about
+                            # 2,500 bytes with its schema) and icloud_list_accounts (about 1,000 bytes). messages_archive_chat is only listed
+                            # where a plugin reads chats, so it is not in this server (test_hub_tools checks its own surface)
 
 
 @pytest.fixture
@@ -118,7 +120,7 @@ def test_the_safety_sentences_survive(mcp, tool, param, phrase):
 
 # ------------------------------------------------------------------------------------------------ names
 PREFIXES = ("mail", "calendar", "contacts", "reminders", "notes", "drive", "shortcuts", "icloud", "maps", "imessage", "messages", "health")
-VERBS = {"append", "archive", "check", "complete", "create", "delete", "extract", "find", "forward", "get", "list", "mark", "move", "read",
+VERBS = {"append", "archive", "check", "complete", "create", "delete", "export", "extract", "find", "forward", "get", "import", "list", "mark", "move", "read",
          "refresh", "reply", "respond", "run", "search", "send", "trash", "undo", "unsubscribe", "update", "write"}
 
 

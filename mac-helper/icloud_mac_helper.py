@@ -12,6 +12,7 @@ Only the Python standard library is used, so it runs on the python3 that ships w
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import datetime
 import hashlib
@@ -32,7 +33,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-VERSION = "0.8.1"
+VERSION = "0.9.11"
 HERE = os.path.dirname(os.path.abspath(__file__))
 OPS_DIR = os.path.join(HERE, "ops")
 DEFAULT_CONFIG = os.path.expanduser("~/.config/icloud-mac-helper/config.json")
@@ -49,12 +50,46 @@ OPS = {
                        "completed_before": ("iso", False, 40)},
     "reminder_create": {"title": ("str", True, 500), "list": ("str", False, 200), "list_id": ("str", False, 200), "notes": ("str", False, 20000), "due": ("iso", False, 40),
                         "priority": ("int", False, 9), "repeat": ("str", False, 300), "alerts_before": ("str", False, 200),
-                        "alerts_at": ("str", False, 600)},
+                        "alerts_at": ("str", False, 600), "url": ("str", False, 2000), "tags": ("str", False, 500),
+                        "location_latitude": ("str", False, 20), "location_longitude": ("str", False, 20),
+                        "location_title": ("str", False, 200), "location_radius_meters": ("int", False, 100000),
+                        "location_proximity": ("str", False, 6),
+                        "section": ("str", False, 200), "section_id": ("str", False, 200)},
+    "reminder_sections": {"list": ("str", False, 200), "list_id": ("str", False, 200)},
+    "reminder_section_create": {"name": ("str", True, 200), "list": ("str", False, 200), "list_id": ("str", False, 200)},
+    "reminder_section_set": {"id": ("str", True, 500), "section": ("str", False, 200), "section_id": ("str", False, 200),
+                             "clear_section": ("bool", False, 0)},
+    "reminder_subtasks": {"id": ("str", True, 500)},
+    "reminder_set_flagged": {"id": ("str", True, 500), "flagged": ("bool", True, 0)},
+    "reminder_set_urgent": {"id": ("str", True, 500), "urgent": ("bool", True, 0)},
+    "reminder_list_set_pinned": {"list": ("str", False, 200), "list_id": ("str", False, 200), "pinned": ("bool", True, 0)},
+    "reminder_list_set_groceries": {"list": ("str", False, 200), "list_id": ("str", False, 200), "groceries": ("bool", True, 0),
+                                    "locale": ("str", False, 40)},
+    "reminder_smart_lists": {},
+    "reminder_smart_list_create": {"name": ("str", True, 200), "match": ("str", False, 3), "tags": ("str", False, 500),
+                                   "priorities": ("str", False, 100), "flagged": ("bool", False, 0)},
+    "reminder_smart_list_delete": {"id": ("str", True, 500)},
+    "reminder_templates": {},
+    "reminder_template_create": {"name": ("str", True, 200), "list": ("str", False, 200), "list_id": ("str", False, 200),
+                                 "include_completed": ("bool", False, 0)},
+    "reminder_template_apply": {"id": ("str", True, 500), "name": ("str", False, 200)},
+    "reminder_template_delete": {"id": ("str", True, 500)},
+    "reminder_attachments": {"id": ("str", True, 500)},
+    "reminder_attachment_add_image": {"id": ("str", True, 500), "filename": ("str", False, 200),
+                                      "image_base64": ("str", True, 7000000)},
+    "reminder_attachment_add_file": {"id": ("str", True, 500), "filename": ("str", True, 200),
+                                     "file_base64": ("str", True, 7000000)},
+    "reminder_subtask_create": {"id": ("str", True, 500), "title": ("str", True, 500), "notes": ("str", False, 20000),
+                                "due": ("iso", False, 40), "priority": ("int", False, 9)},
     "reminder_update": {"id": ("str", True, 500), "title": ("str", False, 500), "notes": ("str", False, 20000), "due": ("iso", False, 40),
                         "clear_due": ("bool", False, 0), "priority": ("int", False, 9), "repeat": ("str", False, 300),
-                        "clear_repeat": ("bool", False, 0), "alerts_before": ("str", False, 200), "alerts_at": ("str", False, 600)},
+                        "clear_repeat": ("bool", False, 0), "alerts_before": ("str", False, 200), "alerts_at": ("str", False, 600),
+                        "url": ("str", False, 2000), "tags": ("str", False, 500),
+                        "location_latitude": ("str", False, 20), "location_longitude": ("str", False, 20),
+                        "location_title": ("str", False, 200), "location_radius_meters": ("int", False, 100000),
+                        "location_proximity": ("str", False, 6), "clear_location": ("bool", False, 0)},
     "reminder_complete": {"id": ("str", True, 500), "completed": ("bool", False, 0)},
-    "reminder_delete": {"id": ("str", True, 500)},
+    "reminder_delete": {"id": ("str", True, 500), "preview": ("bool", False, 0), "expected": ("str", False, 500)},
     "reminder_move": {"id": ("str", True, 500), "list": ("str", False, 200), "list_id": ("str", False, 200)},
     "reminder_list_create": {"name": ("str", True, 200), "account": ("str", False, 200)},
     "reminder_list_update": {"list_id": ("str", True, 200), "name": ("str", True, 200)},
@@ -63,13 +98,27 @@ OPS = {
     # Notes
     "note_folders": {},
     "notes_list": {"folder": ("str", False, 200), "query": ("str", False, 200), "search_body": ("bool", False, 0), "limit": ("int", False, 100)},
-    "note_read": {"id": ("str", True, 500), "max_chars": ("int", False, 100000)},
-    "note_create": {"title": ("str", True, 500), "body": ("str", False, 100000), "folder": ("str", False, 200)},
+    "note_read": {"id": ("str", True, 500), "max_chars": ("int", False, 100000), "format": ("str", False, 8)},
+    "note_create": {"title": ("str", True, 500), "body": ("str", False, 100000), "folder": ("str", False, 200), "format": ("str", False, 8)},
     "note_delete": {"id": ("str", True, 500), "title": ("str", True, 500)},
     "note_folder_create": {"name": ("str", True, 200), "account": ("str", False, 200), "parent_id": ("str", False, 500)},
     "note_move": {"id": ("str", True, 500), "title": ("str", True, 500), "folder_id": ("str", False, 500), "folder": ("str", False, 200)},
     "note_update": {"id": ("str", True, 500), "title": ("str", True, 500), "expected_hash": ("str", True, 8), "text": ("str", True, 100000),
-                    "mode": ("str", True, 7)},
+                    "mode": ("str", True, 7), "format": ("str", False, 8), "heading": ("str", False, 200), "section_action": ("str", False, 7)},
+    "note_checklist_restore": {"id": ("str", True, 500), "title": ("str", True, 500)},
+    # Notes attachments: answered by the notes bridge itself (bin/notes-bridge), never by a script; see NOTES_BRIDGE_OPS.
+    "note_attachments": {"id": ("str", True, 500)},
+    "note_attachment_data": {"id": ("str", True, 500), "attachment_id": ("str", True, 100), "max_bytes": ("int", False, 7340032)},
+    "note_attachment_add": {"id": ("str", True, 500), "uti": ("str", True, 200), "filename": ("str", True, 500), "content_base64": ("str", True, 10000000)},
+    # Notes pin, tags and smart folders: answered by the notes bridge itself (bin/notes-bridge), never by a script; see NOTES_BRIDGE_OPS.
+    "note_meta": {"id": ("str", True, 500)},
+    "note_set_pinned": {"id": ("str", True, 500), "pinned": ("bool", True, 0)},
+    "note_tag_add": {"id": ("str", True, 500), "tag": ("str", True, 100)},
+    "note_tag_remove": {"id": ("str", True, 500), "tag": ("str", True, 100)},
+    "note_tags": {},
+    "notes_by_tag": {"tag": ("str", True, 100), "limit": ("int", False, 100)},
+    "note_smart_folders": {},
+    "note_smart_folder_create": {"name": ("str", True, 200), "tags": ("str", True, 500)},
     # iCloud Drive (paths are relative to the Drive; see ops/drive.py)
     "drive_list": {"path": ("str", False, 1000), "include_hidden": ("bool", False, 0), "limit": ("int", False, 1000)},
     "drive_search": {"query": ("str", True, 200), "path": ("str", False, 1000), "limit": ("int", False, 200)},
@@ -86,6 +135,20 @@ OPS = {
     "maps_travel_time": {"origin": ("str", True, 500), "destination": ("str", True, 500), "mode": ("str", False, 10),
                          "depart_at": ("iso", False, 40), "arrive_at": ("iso", False, 40), "alternatives": ("bool", False, 0)},
     "maps_search": {"query": ("str", True, 200), "near": ("str", False, 500), "limit": ("int", False, 20)},
+    # Photos (bin/photos-cli, PhotoKit; search, albums, metadata and image data from the owner's own library, plus write
+    # operations the server only ever sends when its Photos write tools are registered: ENABLE_PHOTOS_WRITE, off by default)
+    "photos_search": {"after": ("iso", False, 40), "before": ("iso", False, 40), "person": ("str", False, 200),
+                      "place": ("str", False, 200), "keyword": ("str", False, 200), "album_id": ("str", False, 500),
+                      "media_type": ("str", False, 10), "favorites_only": ("bool", False, 0), "limit": ("int", False, 200)},
+    "photos_albums": {},
+    "photos_metadata": {"id": ("str", True, 500)},
+    "photos_data": {"id": ("str", True, 500), "size": ("str", False, 10), "max_bytes": ("int", False, 7340032)},
+    "photos_status": {},
+    "photos_set_favorite": {"id": ("str", True, 500), "favorite": ("bool", True, 0)},
+    "photos_create_album": {"title": ("str", True, 200)},
+    "photos_album_add": {"album_id": ("str", True, 500), "id": ("str", True, 500)},
+    "photos_album_remove": {"album_id": ("str", True, 500), "id": ("str", True, 500)},
+    "photos_trash": {"id": ("str", True, 500)},
     # iMessage (ops/imessage.py; the owner's own ~/Library/Messages/chat.db, read-only)
     "imessage_chats": {"limit": ("int", False, 1000), "since": ("iso", False, 40), "include_archived": ("bool", False, 0),
                        "exclude": ("str", False, 4000)},
@@ -99,18 +162,34 @@ OPS = {
     # Apple Health (ops/health.py; exports the owner's iPhone writes to the Shortcuts app's iCloud folder, kept in a private store here)
     "health_summary": {"start": ("iso", True, 40), "end": ("iso", False, 40)},
     "health_day": {"date": ("iso", True, 40), "metric": ("str", True, 40)},
+    "health_workouts": {"start": ("iso", False, 40), "end": ("iso", False, 40), "activity": ("str", False, 80),
+                        "limit": ("int", False, 500)},
     "health_status": {},
     "health_refresh": {},
 }
 # Reminders: one EventKit binary, one process per operation (measured ~21 ms fixed cost, 20-40 ms per operation end to end, against
 # 0.5-22 s for the JXA scripts, which scan a whole list per request). There is deliberately NO fallback to the JXA Reminders scripts:
 # they use "x-apple-reminder://" ids and a position cache, so a silent fallback would reject ids handed out by EventKit and hide a broken
-# install behind 20-second requests. The JXA Reminders scripts stay in ops/ only as reference for what EventKit cannot do (subtasks, tags,
-# sections, attachments); nothing here runs them.
+# install behind 20-second requests. The JXA Reminders scripts stay in ops/ only as reference for what EventKit cannot do (tags,
+# attachments); sections and subtasks are done by the EventKit program itself through the private ReminderKit bridge. Nothing here runs them.
 EVENTKIT_BIN = os.path.join(HERE, "bin", "reminders-eventkit")
+# Notes checklists: a small program built by install.sh like the Reminders one. It is not an operation of its
+# own: run_op() runs it around the Notes operations (see _note_read/_note_create/_note_update below), because
+# checklist state is part of a note operation and the JXA scripts are static — they never start a program.
+NOTES_BIN = os.path.join(HERE, "bin", "notes-bridge")
+# Operations the notes bridge answers on its own, with no JXA script: attachment listing and fetching live in Notes'
+# private data model, like checklist state, and the scripting interface cannot return an attachment's bytes at all.
+NOTES_BRIDGE_OPS = frozenset({"note_attachments", "note_attachment_data", "note_attachment_add", "note_meta", "note_set_pinned",
+                              "note_tag_add", "note_tag_remove", "note_tags", "notes_by_tag", "note_smart_folders", "note_smart_folder_create"})
 # Apple Maps: travel times and place search through MapKit, a small program built by install.sh like the Reminders one.
 MAPS_BIN = os.path.join(HERE, "bin", "maps-cli")
 MAPS_OPS = frozenset({"maps_travel_time", "maps_search"})
+# Photos: read-only search, albums, metadata and image data through PhotoKit, a small program built by install.sh like the Maps one.
+PHOTOS_BIN = os.path.join(HERE, "bin", "photos-cli")
+PHOTOS_OPS = frozenset({"photos_search", "photos_albums", "photos_metadata", "photos_data", "photos_status",
+                        "photos_set_favorite", "photos_create_album", "photos_album_add", "photos_album_remove",
+                        "photos_trash"})
+PHOTOS_GRANT = 'Photos access for "iCloud Mac Helper (Photos)" (System Settings > Privacy & Security > Photos)'
 # iMessage: the owner's own Messages history, read by a fixed script with Apple's Python, like iCloud Drive.
 IMESSAGE_SCRIPT = os.path.join(OPS_DIR, "imessage.py")
 IMESSAGE_OPS = frozenset({"imessage_chats", "imessage_read", "imessage_search", "imessage_send"})
@@ -124,11 +203,17 @@ SHORTCUT_OPS = frozenset({"shortcut_run"})
 HEALTH_SCRIPT = os.path.join(OPS_DIR, "health.py")
 HEALTH_OPS = frozenset(op for op in OPS if op.startswith("health_"))
 EVENTKIT_OPS = frozenset({"reminder_lists", "reminders_list", "reminder_create", "reminder_update", "reminder_complete", "reminder_delete", "reminder_move",
-                          "reminder_list_create", "reminder_list_update", "reminder_list_delete"})
+                          "reminder_list_create", "reminder_list_update", "reminder_list_delete",
+                          "reminder_sections", "reminder_section_create", "reminder_section_set", "reminder_subtasks", "reminder_subtask_create",
+                          "reminder_set_flagged", "reminder_set_urgent", "reminder_list_set_pinned", "reminder_list_set_groceries",
+                          "reminder_smart_lists", "reminder_smart_list_create", "reminder_smart_list_delete", "reminder_templates",
+                          "reminder_template_create", "reminder_template_apply", "reminder_template_delete", "reminder_attachments",
+                          "reminder_attachment_add_image", "reminder_attachment_add_file"})
 REMINDERS_GRANT = 'Full Access to Reminders for "iCloud Mac Helper (Reminders)" (System Settings > Privacy & Security > Reminders)'
 OP_FILES = {
     "note_folders": "note_folders.js", "notes_list": "notes_list.js", "note_read": "note_read.js", "note_create": "note_create.js",
     "note_delete": "note_delete.js", "note_folder_create": "note_folder_create.js", "note_move": "note_move.js", "note_update": "note_update.js",
+    "note_checklist_restore": "note_checklist_restore.js",
 }
 
 _ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?\Z")
@@ -221,6 +306,8 @@ def build_command(op, args):
         return [EVENTKIT_BIN, op, payload]
     if op in MAPS_OPS:
         return [MAPS_BIN, op, payload]
+    if op in PHOTOS_OPS:
+        return [PHOTOS_BIN, op, payload]
     if op in DRIVE_OPS:
         return [sys.executable, "-I", DRIVE_SCRIPT, op, payload]
     if op in IMESSAGE_OPS:
@@ -233,14 +320,26 @@ def build_command(op, args):
 
 
 _NOTES_LIST_SECONDS = 30.0      # Notes listing through JXA is the slow path (0.5 to 22 s); a repeat within this time is served from here
-_NOTES_WRITES = frozenset({"note_create", "note_delete", "note_move", "note_update", "note_folder_create"})
+_NOTES_WRITES = frozenset({"note_create", "note_delete", "note_move", "note_update", "note_folder_create", "note_checklist_restore", "note_attachment_add",
+                           "note_set_pinned", "note_tag_add", "note_tag_remove", "note_smart_folder_create"})
 _NOTES_CACHE = {}
 
 
 def run_op(op, args, timeout=60, extra=None):
-    """run_one(), with notes_list results kept for _NOTES_LIST_SECONDS and dropped by any Notes write."""
+    """run_one(), with notes_list results kept for _NOTES_LIST_SECONDS and dropped by any Notes write.
+    The three note operations that can meet a checklist go through the _note_* wrappers below, which
+    run the notes bridge around the JXA script (checklist state is not in a note's body, and the
+    scripts themselves are static: they never start a program)."""
     if op in _NOTES_WRITES:
         _NOTES_CACHE.clear()
+    if extra is None and op in NOTES_BRIDGE_OPS:
+        return _bridge_op(op, args, timeout)
+    if extra is None and op == "note_read":
+        return _note_read(args, timeout)
+    if extra is None and op == "note_create":
+        return _note_create(args, timeout)
+    if extra is None and op == "note_update":
+        return _note_update(args, timeout)
     if op == "notes_list" and extra is None:
         key = json.dumps(args, sort_keys=True, default=str)
         hit = _NOTES_CACHE.get(key)
@@ -253,11 +352,202 @@ def run_op(op, args, timeout=60, extra=None):
     return run_one(op, args, timeout, extra)
 
 
+def _run_notes_bridge(op, args, timeout=60):
+    """Run the notes bridge program (bin/notes-bridge) once. Returns (ok, result, error); a missing
+    program is an error starting with "missing", so callers can tell 'not installed' (an install from
+    before checklists: keep the old behaviour) from 'installed but failed' (fail closed)."""
+    try:
+        proc = subprocess.run([NOTES_BIN, op, json.dumps(args)], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=min(timeout, 30))
+    except (FileNotFoundError, PermissionError):
+        return False, None, "missing: the Notes program (bin/notes-bridge) is not installed; run install.sh on this Mac"
+    except subprocess.TimeoutExpired:
+        return False, None, "the Notes program did not finish in time"
+    if proc.returncode != 0:
+        return False, None, proc.stderr.decode("utf-8", "replace").strip() or "the Notes program failed"
+    try:
+        return True, json.loads(proc.stdout.decode("utf-8")), None
+    except ValueError:
+        return False, None, "the Notes program returned something unreadable"
+
+
+def _bridge_checklist(note_id, timeout):
+    """The note's checklist items through the bridge: (items, error). items is None when the bridge
+    is not installed; an installed bridge that cannot answer is an error, never a guess."""
+    ok, result, error = _run_notes_bridge("note_paragraphs", {"id": note_id}, timeout)
+    if not ok:
+        if error.startswith("missing"):
+            return None, None
+        return None, error
+    if not result.get("has_checklist"):
+        return [], None
+    return [p for p in result.get("paragraphs", []) if p.get("checklist")], None
+
+
+def _bridge_op(op, args, timeout):
+    """An operation the notes bridge answers on its own (note_attachments and friends): the arguments are validated
+    here, exactly like every other operation, and the bridge program is the whole implementation."""
+    try:
+        clean = validate_args(op, args)
+    except HelperError as e:
+        return False, None, str(e)
+    return _run_notes_bridge(op, clean, timeout)
+
+
+def _bridge_attachments(note_id, timeout):
+    """The note's attachments through the bridge: (entries, error). entries is None when the bridge
+    is not installed (an install from before attachments: callers fall back to the old behaviour);
+    an installed bridge that cannot answer is an error, never a guess."""
+    ok, result, error = _run_notes_bridge("note_attachments", {"id": note_id}, timeout)
+    if not ok:
+        if error.startswith("missing"):
+            return None, None
+        return None, error
+    return result.get("attachments", []), None
+
+
+def _bridge_meta(note_id, timeout):
+    """The note's pin state and tags through the bridge: the meta dict, or None when the bridge is
+    not installed or cannot answer. Meta is additive on a read (pin and tags are not in a note's
+    body), so a read never fails over it; the write operations answer through the bridge itself."""
+    ok, result, _error = _run_notes_bridge("note_meta", {"id": note_id}, timeout)
+    return result if ok and isinstance(result, dict) else None
+
+
+def _note_read(args, timeout):
+    """A Markdown read gets the note's checklist items from the bridge, handed to the script as an
+    extra argument (the script merges them into the Markdown and covers them in its hash). Without
+    a bridge the read is exactly what it was before checklists. Every read also carries the note's
+    pin state and tags from the bridge when it can answer (is_pinned, tags), because neither is in
+    the note's body and the scripting interface cannot see them at all."""
+    if (args.get("format") or "plain") != "markdown":
+        ok, result, error = run_one("note_read", args, timeout)
+    else:
+        items, _ = _bridge_checklist(args.get("id", ""), timeout)
+        ok, result, error = run_one("note_read", args, timeout, {"checklist": items} if items else None)
+    if ok and isinstance(result, dict) and not result.get("locked"):
+        meta = _bridge_meta(args.get("id", ""), timeout)
+        if meta is not None:
+            result["is_pinned"] = bool(meta.get("is_pinned"))
+            result["tags"] = [t.get("display", "") for t in meta.get("tags", []) if isinstance(t, dict)]
+    return ok, result, error
+
+
+def _note_create(args, timeout):
+    """The create script reports the checklist items of a Markdown body in its result; the bridge
+    turns those paragraphs into real checklist items. If that cannot be done the note is removed
+    again, so a create never leaves a fake checklist behind."""
+    ok, result, error = run_one("note_create", args, timeout)
+    if not ok or not isinstance(result, dict):
+        return ok, result, error
+    items = result.pop("checklist_items", None)
+    if not items:
+        return ok, result, error
+    bok, _, berr = _run_notes_bridge("note_checklist_apply", {"id": result["id"], "items": items}, timeout)
+    if bok:
+        return True, result, None
+    run_one("note_delete", {"id": result["id"], "title": result["title"]}, timeout)
+    if berr.startswith("missing"):
+        return False, None, "checklists need the Mac helper's notes bridge, which was not found. Update the Mac helper. Nothing was created."
+    return False, None, "the note's checklists could not be made (%s), so the note was removed again. Nothing was created." % berr
+
+
+def _note_update(args, timeout):
+    """The update script decides; the bridge work comes back in its result and is carried out here:
+    bridge_set flips items on an otherwise untouched note, bridge_apply puts a rewrite's items
+    back. A failed apply restores the backup the script took (note_checklist_restore) and puts the
+    old items back, so the change is reported as not made. Attachments are checked the same way:
+    the bridge's list from before the rewrite is handed to the script (which carries every
+    attachment's HTML block over and counts them again after writing) and is compared with the
+    list from after it; an attachment the rewrite lost undoes the change exactly like a checklist
+    that could not be put back."""
+    items, error = _bridge_checklist(args.get("id", ""), timeout)
+    if error is not None:
+        return False, None, "could not check the note for checklists (%s). Nothing was changed." % error
+    atts, aerror = _bridge_attachments(args.get("id", ""), timeout)
+    if aerror is not None:
+        return False, None, "could not check the note for attachments (%s). Nothing was changed." % aerror
+    extra = {}
+    if items is not None:
+        extra["checklist_current"] = items
+    if atts is not None:
+        # The attachments the script must account for in the note's text: the ones in document
+        # order (gallery photos sit under their gallery, not in the text themselves), tables aside
+        # (a table is carried by its Markdown, as before).
+        extra["attachments_expected"] = len([e for e in atts if not e.get("is_table") and "parent" not in e])
+    ok, result, err = run_one("note_update", args, timeout, extra or None)
+    if not ok or not isinstance(result, dict):
+        return ok, result, err
+    att_ids = {e["id"] for e in atts if not e.get("is_table")} if atts else set()
+    old_items = result.get("checklist_old", [])
+
+    def attachments_kept():
+        """None when every attachment from before the rewrite is still there afterwards, else a
+        failure tuple: the change is undone from the backup, with the old checklist items put
+        back, and reported as not made."""
+        if not att_ids:
+            return None
+
+        def undo(reason):
+            run_one("note_checklist_restore", {"id": args["id"], "title": args["title"]}, timeout)
+            if old_items:
+                aok, _, aerr = _run_notes_bridge("note_checklist_apply", {"id": args["id"], "items": old_items}, timeout)
+                if not aok:
+                    return False, None, (reason + ", so the change was undone and the note's body was put back, "
+                                         "but its checklist items could not be (%s). "
+                                         "Read the note again before editing it." % aerr)
+            return False, None, reason + ", so the change was undone. Nothing was changed."
+
+        after, aerr2 = _bridge_attachments(args["id"], timeout)
+        if aerr2 is not None or after is None:
+            return undo("the note's attachments could not be checked after the rewrite (%s)"
+                        % (aerr2 or "the notes bridge was not found"))
+        missing = att_ids - {e["id"] for e in after if not e.get("is_table")}
+        if not missing:
+            return None
+        return undo("the rewrite would have lost %d attachment(s)" % len(missing))
+
+    if "bridge_set" in result:
+        toggles = result.pop("bridge_set")
+        if toggles:
+            sok, _, serr = _run_notes_bridge("note_checklist_set", {"id": args["id"], "items": toggles}, timeout)
+            if not sok:
+                return False, None, "the checklist could not be updated (%s). Nothing was changed." % serr
+        return True, result, None          # nothing was rewritten, so no attachment can be lost
+    if "bridge_apply" in result:
+        apply_items = result.pop("bridge_apply")
+        result.pop("checklist_old", None)
+        # Survival is checked BEFORE the new checklist states are applied: when an attachment
+        # was lost, the undo then only has to put the body back — the checklist was never touched.
+        lost = attachments_kept()
+        if lost is not None:
+            return lost
+        aok, _, aerr = _run_notes_bridge("note_checklist_apply", {"id": args["id"], "items": apply_items}, timeout)
+        if not aok:
+            run_one("note_checklist_restore", {"id": args["id"], "title": args["title"]}, timeout)
+            if old_items:
+                _run_notes_bridge("note_checklist_apply", {"id": args["id"], "items": old_items}, timeout)
+            return False, None, ("the note's checklists could not be put back after the rewrite (%s), "
+                                  "so the change was undone. Nothing was changed." % aerr)
+        # The hash covers the checklist state the bridge just wrote (new todo ids included), so
+        # refresh it with a read; without one, the result simply carries no hash to trust.
+        rok, rres, _ = _note_read({"id": args["id"], "format": "markdown"}, timeout)
+        if rok and isinstance(rres, dict) and rres.get("content_hash"):
+            result["content_hash"] = rres["content_hash"]
+        else:
+            result.pop("content_hash", None)
+        return True, result, None
+    lost = attachments_kept()
+    if lost is not None:
+        return lost
+    return ok, result, err
+
+
 def run_one(op, args, timeout=60, extra=None):
     """Run one operation. Returns (ok, result, error). The child is killed if it exceeds the timeout.
     `extra` is added AFTER validation and only by the helper itself; it is the one sanctioned way to add anything post-validation."""
     if op not in OPS or (op not in OP_FILES and op not in EVENTKIT_OPS and op not in DRIVE_OPS and op not in SHORTCUT_OPS
-                         and op not in MAPS_OPS and op not in IMESSAGE_OPS and op not in HEALTH_OPS):
+                         and op not in MAPS_OPS and op not in PHOTOS_OPS and op not in IMESSAGE_OPS and op not in HEALTH_OPS):
         return False, None, "unknown operation"
     try:
         clean = validate_args(op, args)
@@ -276,6 +566,8 @@ def run_one(op, args, timeout=60, extra=None):
             return False, None, "the Reminders program (bin/reminders-eventkit) is missing or not executable; run install.sh again on this Mac"
         if op in MAPS_OPS:
             return False, None, "the Maps program (bin/maps-cli) is missing or not executable; run install.sh again on this Mac"
+        if op in PHOTOS_OPS:
+            return False, None, "the Photos program (bin/photos-cli) is missing or not executable; run install.sh again on this Mac"
         return False, None, "osascript was not found (this helper only runs on macOS)"
     if proc.returncode != 0:
         return False, None, _friendly(proc.stderr.decode("utf-8", "replace"))
@@ -507,7 +799,31 @@ def selftest(cfg_path=None):
     # Reminders goes through EventKit, which needs its OWN grant (Full Access to Reminders for the helper's binary), separate from the
     # Automation grant osascript uses for Notes. The binary reports every state other than "granted" as an error naming that grant.
     checks["platform"]["reminders_binary"] = os.access(EVENTKIT_BIN, os.X_OK)
+    checks["platform"]["notes_binary"] = os.access(NOTES_BIN, os.X_OK)
     checks["platform"]["maps_binary"] = os.access(MAPS_BIN, os.X_OK)
+    checks["platform"]["photos_binary"] = os.access(PHOTOS_BIN, os.X_OK)
+
+    # Photos is optional: it only matters if the server has ENABLE_PHOTOS on, so a refusal here is reported but does not fail the
+    # self-test. The status operation never asks for access (an install must not prompt for a permission the owner may never
+    # enable); the album count is read only when access was already granted. Only a count is reported, never a title or a name.
+    t0 = time.time()
+    checks["photos_access"] = {"ok": True, "available": False, "seconds": 0.0}
+    if checks["platform"]["photos_binary"]:
+        ok, result, error = run_op("photos_status", {}, timeout=30)
+        if ok and result.get("authorization") in ("authorized", "limited"):
+            ok, result, error = run_op("photos_albums", {}, timeout=60)
+            checks["photos_access"]["available"] = ok
+            if ok:
+                checks["photos_access"]["albums"] = len(result["albums"])
+            else:
+                checks["photos_access"]["note"] = "Photos access is granted but reading the library failed (%s)." % error
+        elif ok:
+            checks["photos_access"]["note"] = "Photos access is %s. Only needed if you enable Photos on the server; it needs %s." % (result.get("authorization"), PHOTOS_GRANT)
+        else:
+            checks["photos_access"]["note"] = "Photos status could not be read (%s)." % error
+    else:
+        checks["photos_access"]["note"] = "the Photos program is not installed"
+    checks["photos_access"]["seconds"] = round(time.time() - t0, 2)
     t0 = time.time()
     ok, result, error = run_op("reminder_lists", {}, timeout=60)
     checks["reminders_access"] = {"ok": ok, "seconds": round(time.time() - t0, 2)}
@@ -584,6 +900,134 @@ def selftest_write():
             ok, r2, e = run_op("reminder_delete", {"id": rid}, 120)
             step("reminder_delete (cleanup)", ok, None if ok else e)
 
+    # 0.9.0: a reminder with a URL, tags and a location alarm, read back and updated, then removed
+    rid = None
+    try:
+        ok, r, e = run_op("reminder_create", {"title": stamp + " url", "notes": "temporary, safe to delete",
+                                              "url": "https://example.com/pay", "tags": "selftest,vgz",
+                                              "location_latitude": "52.0907", "location_longitude": "5.1214",
+                                              "location_title": "Utrecht", "location_radius_meters": 100,
+                                              "location_proximity": "arrive"}, 120)
+        if step("reminder_create with url, tags and location",
+                 ok and r.get("url") == "https://example.com/pay" and "#selftest" in r.get("notes", "")
+                 and any("location" in a for a in r.get("alerts", [])), None if ok else e):
+            rid = r["id"]
+            ok, r2, e = run_op("reminder_update", {"id": rid, "url": "https://example.com/paid", "tags": "done"}, 120)
+            step("reminder_update changes url and adds a tag",
+                 ok and r2.get("url") == "https://example.com/paid" and "#done" in r2.get("notes", ""), None if ok else e)
+            ok, r2, e = run_op("reminder_update", {"id": rid, "clear_location": True}, 120)
+            step("reminder_update clears the location alarm",
+                 ok and not any("location" in a for a in r2.get("alerts", [])), None if ok else e)
+    finally:
+        if rid:
+            ok, r2, e = run_op("reminder_delete", {"id": rid}, 120)
+            step("reminder_delete (url/location cleanup)", ok, None if ok else e)
+
+    # 0.9.7: a section in a scratch list, a reminder moved into it, and a subtask created, read back and completed
+    lid2 = None
+    try:
+        ok, lst, e = run_op("reminder_list_create", {"name": stamp + " sections list"}, 120)
+        if step("reminder_list_create (sections)", ok, None if ok else e):
+            lid2 = lst["id"]
+            ok, sec, e = run_op("reminder_section_create", {"name": "Selftest Section", "list_id": lid2}, 120)
+            if step("reminder_section_create", ok and sec.get("name") == "Selftest Section", None if ok else e):
+                ok, r, e = run_op("reminder_create", {"title": stamp + " sectioned", "list_id": lid2, "section_id": sec["id"]}, 120)
+                step("reminder_create into a section", ok and r.get("section_id") == sec["id"], None if ok else e)
+                if ok:
+                    rid2 = r["id"]
+                    ok, secs, e = run_op("reminder_sections", {"list_id": lid2}, 120)
+                    step("reminder_sections shows the reminder in the section",
+                         ok and any(x["id"] == sec["id"] and rid2 in x.get("reminder_ids", []) for x in secs["sections"]),
+                         None if ok else e)
+                    ok, sub, e = run_op("reminder_subtask_create", {"id": rid2, "title": stamp + " subtask"}, 120)
+                    if step("reminder_subtask_create", ok and sub.get("parent_id") == rid2, None if ok else e):
+                        ok, subs, e = run_op("reminder_subtasks", {"id": rid2}, 120)
+                        step("reminder_subtasks reads it back",
+                             ok and any(x["id"] == sub["id"] and not x["completed"] for x in subs["subtasks"]), None if ok else e)
+                        ok, done, e = run_op("reminder_complete", {"id": sub["id"]}, 120)
+                        step("reminder_complete completes the subtask", ok and done.get("completed") is True, None if ok else e)
+                    ok, r2, e = run_op("reminder_section_set", {"id": rid2, "clear_section": True}, 120)
+                    step("reminder_section_set clear_section", ok and "section_id" not in r2, None if ok else e)
+    finally:
+        if lid2:
+            ok, r2, e = run_op("reminder_list_delete", {"list_id": lid2, "name": stamp + " sections list", "delete_reminders": True}, 120)
+            step("reminder_list_delete (sections cleanup)", ok, None if ok else e)
+
+    # 0.9.8: flagged and Urgent states, a pinned Groceries list, a smart list, a template, an image attachment and
+    # file attachments, all in scratch lists that are deleted afterwards
+    lid3 = smart_id = template_id = applied_id = None
+    try:
+        ok, lst, e = run_op("reminder_list_create", {"name": stamp + " extras list"}, 120)
+        if step("reminder_list_create (extras)", ok, None if ok else e):
+            lid3 = lst["id"]
+            ok, r, e = run_op("reminder_create", {"title": stamp + " extras", "list_id": lid3}, 120)
+            if step("reminder_create (extras)", ok, None if ok else e):
+                rid3 = r["id"]
+                ok, r2, e = run_op("reminder_set_flagged", {"id": rid3, "flagged": True}, 120)
+                step("reminder_set_flagged", ok and r2.get("flagged") is True, None if ok else e)
+                ok, r2, e = run_op("reminder_set_urgent", {"id": rid3, "urgent": True}, 120)
+                step("reminder_set_urgent", ok and r2.get("urgent") is True, None if ok else e)
+                ok, r2, e = run_op("reminder_set_flagged", {"id": rid3, "flagged": False}, 120)
+                step("reminder_set_flagged clears", ok and r2.get("flagged") is False, None if ok else e)
+                png = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+                ok, r2, e = run_op("reminder_attachment_add_image", {"id": rid3, "filename": "selftest.png", "image_base64": png}, 120)
+                if step("reminder_attachment_add_image", ok and r2.get("width") == 1 and r2.get("height") == 1, None if ok else e):
+                    ok, r2, e = run_op("reminder_attachments", {"id": rid3}, 120)
+                    step("reminder_attachments reads it back",
+                         ok and any(a.get("filename") == "selftest.png" for a in r2.get("attachments", [])), None if ok else e)
+                pdf = ("JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBvYmo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlwZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgMjAwIDIwMF0+PmVuZG9iagp0cmFpbGVyPDwvUm9vdCAxIDAgUj4+CiUlRU9GCg==")
+                ok, r2, e = run_op("reminder_attachment_add_file", {"id": rid3, "filename": "selftest.pdf", "file_base64": pdf}, 120)
+                if step("reminder_attachment_add_file (pdf)", ok and r2.get("filename") == "selftest.pdf", None if ok else e):
+                    ok, r2, e = run_op("reminder_attachments", {"id": rid3}, 120)
+                    step("reminder_attachments reads the pdf back as a file",
+                         ok and any(a.get("filename") == "selftest.pdf" and a.get("kind") == "file" for a in r2.get("attachments", [])), None if ok else e)
+                txt = "YSBzZWxmdGVzdCBmaWxlIGF0dGFjaG1lbnQsIHBsYWluIHRleHQK"
+                ok, r2, e = run_op("reminder_attachment_add_file", {"id": rid3, "filename": "selftest.txt", "file_base64": txt}, 120)
+                if step("reminder_attachment_add_file (txt)", ok and r2.get("filename") == "selftest.txt", None if ok else e):
+                    ok, r2, e = run_op("reminder_attachments", {"id": rid3}, 120)
+                    step("reminder_attachments reads the txt back as a file",
+                         ok and any(a.get("filename") == "selftest.txt" and a.get("kind") == "file" for a in r2.get("attachments", [])), None if ok else e)
+            ok, r2, e = run_op("reminder_list_set_pinned", {"list_id": lid3, "pinned": True}, 120)
+            if step("reminder_list_set_pinned", ok and r2.get("pinned") is True, None if ok else e):
+                ok, lists, e = run_op("reminder_lists", {}, 120)
+                step("reminder_lists shows the pin",
+                     ok and any(x["id"] == lid3 and x.get("pinned") is True for x in lists), None if ok else e)
+            ok, r2, e = run_op("reminder_list_set_groceries", {"list_id": lid3, "groceries": True, "locale": "en_GB"}, 120)
+            if step("reminder_list_set_groceries", ok and r2.get("groceries") is True, None if ok else e):
+                ok, lists, e = run_op("reminder_lists", {}, 120)
+                step("reminder_lists shows groceries",
+                     ok and any(x["id"] == lid3 and x.get("groceries") is True for x in lists), None if ok else e)
+            ok, tpl, e = run_op("reminder_template_create", {"name": stamp + " template", "list_id": lid3}, 120)
+            if step("reminder_template_create", ok and tpl.get("name") == stamp + " template", None if ok else e):
+                template_id = tpl["id"]
+                ok, tpls, e = run_op("reminder_templates", {}, 120)
+                step("reminder_templates reads it back",
+                     ok and any(x["id"] == template_id for x in tpls.get("templates", [])), None if ok else e)
+                ok, applied, e = run_op("reminder_template_apply", {"id": template_id, "name": stamp + " applied list"}, 120)
+                if step("reminder_template_apply", ok and bool(applied.get("id")), None if ok else e):
+                    applied_id = applied["id"]
+    finally:
+        if applied_id:
+            ok, r2, e = run_op("reminder_list_delete", {"list_id": applied_id, "name": stamp + " applied list", "delete_reminders": True}, 120)
+            step("reminder_list_delete (applied template cleanup)", ok, None if ok else e)
+        if template_id:
+            ok, r2, e = run_op("reminder_template_delete", {"id": template_id}, 120)
+            step("reminder_template_delete (cleanup)", ok, None if ok else e)
+        if lid3:
+            ok, r2, e = run_op("reminder_list_delete", {"list_id": lid3, "name": stamp + " extras list", "delete_reminders": True}, 120)
+            step("reminder_list_delete (extras cleanup)", ok, None if ok else e)
+    try:
+        ok, smart, e = run_op("reminder_smart_list_create", {"name": stamp + " smart", "tags": "selftest", "match": "all"}, 120)
+        if step("reminder_smart_list_create", ok and smart.get("name") == stamp + " smart", None if ok else e):
+            smart_id = smart["id"]
+            ok, smarts, e = run_op("reminder_smart_lists", {}, 120)
+            step("reminder_smart_lists reads it back",
+                 ok and any(x.get("name") == stamp + " smart" for x in smarts.get("smart_lists", [])), None if ok else e)
+    finally:
+        if smart_id:
+            ok, r2, e = run_op("reminder_smart_list_delete", {"id": smart_id}, 120)
+            step("reminder_smart_list_delete (cleanup)", ok, None if ok else e)
+
     # 0.5.0: a scratch list holding a repeating reminder with two alerts, completed and listed as done, then list renamed and deleted
     lid = None
     try:
@@ -631,6 +1075,113 @@ def selftest_write():
                 step("note delete (cleanup)", proc.returncode == 0, None if proc.returncode == 0 else proc.stderr.decode("utf-8", "replace")[:200])
             except subprocess.TimeoutExpired:
                 step("note delete (cleanup)", False, "timed out; delete the note called '%s' by hand" % stamp)
+
+    # 0.9.3: a Markdown checklist round trip through the notes bridge: create with mixed states, read them
+    # back, tick one item (a bridge-only change), read again, then remove the note.
+    nid = None
+    try:
+        ok, r, e = run_op("note_create", {"title": stamp + " checklist", "format": "markdown",
+                                          "body": "- [ ] first task\n- [x] second task"}, timeout=60)
+        if step("note_create with a checklist", ok, None if ok else e):
+            nid = r["id"]
+            ok, r, e = run_op("note_read", {"id": nid, "format": "markdown"}, timeout=60)
+            if step("note_read shows the checklist states",
+                    ok and "- [ ] first task" in r.get("text", "") and "- [x] second task" in r.get("text", "")
+                    and r.get("has_checklist") is True, None if ok else e):
+                ok, r2, e = run_op("note_update", {"id": nid, "title": stamp + " checklist", "mode": "replace", "format": "markdown",
+                                                   "expected_hash": r["content_hash"],
+                                                   "text": "- [x] first task\n- [x] second task"}, timeout=60)
+                if step("note_update ticks one item", ok, None if ok else e):
+                    ok, r, e = run_op("note_read", {"id": nid, "format": "markdown"}, timeout=60)
+                    step("note_read shows the ticked item",
+                         ok and "- [x] first task" in r.get("text", "") and "- [x] second task" in r.get("text", ""),
+                         None if ok else e)
+    finally:
+        if nid:
+            try:
+                proc = subprocess.run([OSASCRIPT, "-l", "JavaScript", os.path.join(OPS_DIR, "selftest_note_delete.js"), json.dumps({"id": nid})],
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+                step("note delete (checklist cleanup)", proc.returncode == 0, None if proc.returncode == 0 else proc.stderr.decode("utf-8", "replace")[:200])
+            except subprocess.TimeoutExpired:
+                step("note delete (checklist cleanup)", False, "timed out; delete the note called '%s checklist' by hand" % stamp)
+    # 0.9.4: a note with a photo and a PDF: the attachments are listed and fetched through the
+    # notes bridge, the body is rewritten, and both must survive and still fetch byte for byte.
+    nid = None
+    try:
+        png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        pdf_bytes = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+                     b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
+        pdf_b64 = base64.b64encode(pdf_bytes).decode()
+        ok, r, e = run_op("note_create", {"title": stamp + " attachments", "body": "before the rewrite"}, timeout=60)
+        if step("note_create (attachments)", ok, None if ok else e):
+            nid = r["id"]
+            ok1, _, e1 = run_op("note_attachment_add", {"id": nid, "uti": "public.png", "filename": "pixel.png", "content_base64": png_b64}, timeout=60)
+            ok2, _, e2 = run_op("note_attachment_add", {"id": nid, "uti": "com.adobe.pdf", "filename": "doc.pdf", "content_base64": pdf_b64}, timeout=60)
+            if step("note_attachment_add adds a photo and a PDF", ok1 and ok2, None if (ok1 and ok2) else (e1 or e2)):
+                ok, r, e = run_op("note_attachments", {"id": nid}, timeout=60)
+                ids = {a.get("kind"): a.get("id") for a in r.get("attachments", [])} if ok else {}
+                if step("note_attachments lists the photo and the PDF", ok and sorted(ids) == ["image", "pdf"], None if ok else e):
+                    ok, r2, e = run_op("note_attachment_data", {"id": nid, "attachment_id": ids["image"]}, timeout=60)
+                    step("note_attachment_data returns the photo byte for byte",
+                         ok and base64.b64decode(r2["attachment"]["content_base64"]) == base64.b64decode(png_b64), None if ok else e)
+                    ok, r2, e = run_op("note_read", {"id": nid}, timeout=60)
+                    if step("note_read (attachments)", ok, None if ok else e):
+                        ok, r3, e = run_op("note_update", {"id": nid, "title": stamp + " attachments", "mode": "replace",
+                                                           "expected_hash": r2["content_hash"], "text": "after the rewrite"}, timeout=60)
+                        if step("note_update rewrites a note that has attachments", ok, None if ok else e):
+                            ok, r4, e = run_op("note_attachments", {"id": nid}, timeout=60)
+                            kept = ok and {a.get("id") for a in r4.get("attachments", [])} == set(ids.values())
+                            if step("both attachments survive the rewrite", kept, None if ok else e):
+                                ok, r5, e = run_op("note_attachment_data", {"id": nid, "attachment_id": ids["pdf"]}, timeout=60)
+                                step("the PDF still fetches byte for byte after the rewrite",
+                                     ok and base64.b64decode(r5["attachment"]["content_base64"]) == pdf_bytes, None if ok else e)
+    finally:
+        if nid:
+            try:
+                proc = subprocess.run([OSASCRIPT, "-l", "JavaScript", os.path.join(OPS_DIR, "selftest_note_delete.js"), json.dumps({"id": nid})],
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+                step("note delete (attachments cleanup)", proc.returncode == 0, None if proc.returncode == 0 else proc.stderr.decode("utf-8", "replace")[:200])
+            except subprocess.TimeoutExpired:
+                step("note delete (attachments cleanup)", False, "timed out; delete the note called '%s attachments' by hand" % stamp)
+
+    # 0.9.6: pin, tags and a section edit on one note: pin it, tag it, find it by its tag, rewrite
+    # one section (the other section must come back unchanged), untag and unpin, then remove it.
+    nid = None
+    try:
+        ok, r, e = run_op("note_create", {"title": stamp + " sections", "format": "markdown",
+                                          "body": "## Alpha\n\nalpha body\n\n## Beta\n\nbeta body"}, timeout=60)
+        if step("note_create (sections)", ok, None if ok else e):
+            nid = r["id"]
+            ok, r, e = run_op("note_set_pinned", {"id": nid, "pinned": True}, timeout=60)
+            if step("note_set_pinned pins the note", ok and r.get("is_pinned") is True, None if ok else e):
+                ok, r, e = run_op("note_read", {"id": nid, "format": "markdown"}, timeout=60)
+                step("note_read shows the pin", ok and r.get("is_pinned") is True, None if ok else e)
+            ok, r, e = run_op("note_tag_add", {"id": nid, "tag": "SelftestTag"}, timeout=60)
+            if step("note_tag_add tags the note", ok and any(t.get("standardized") == "SELFTESTTAG" for t in r.get("tags", [])), None if ok else e):
+                ok, r, e = run_op("notes_by_tag", {"tag": "SelftestTag"}, timeout=60)
+                step("notes_by_tag finds the note", ok and any(n.get("id") == nid for n in r.get("notes", [])), None if ok else e)
+                ok, r, e = run_op("note_read", {"id": nid, "format": "markdown"}, timeout=60)
+                if step("note_read (sections)", ok, None if ok else e):
+                    ok, r2, e = run_op("note_update", {"id": nid, "title": stamp + " sections", "mode": "section", "format": "markdown",
+                                                       "expected_hash": r["content_hash"], "heading": "Alpha", "section_action": "replace",
+                                                       "text": "alpha rewritten"}, timeout=60)
+                    if step("note_update rewrites one section", ok, None if ok else e):
+                        ok, r, e = run_op("note_read", {"id": nid, "format": "markdown"}, timeout=60)
+                        step("the other section is unchanged", ok and "alpha rewritten" in r.get("text", "")
+                             and "beta body" in r.get("text", "") and "alpha body" not in r.get("text", ""), None if ok else e)
+                ok, r, e = run_op("note_tag_remove", {"id": nid, "tag": "SelftestTag"}, timeout=60)
+                step("note_tag_remove untags the note", ok and r.get("tags") == [], None if ok else e)
+            ok, r, e = run_op("note_set_pinned", {"id": nid, "pinned": False}, timeout=60)
+            step("note_set_pinned unpins the note", ok and r.get("is_pinned") is False, None if ok else e)
+    finally:
+        if nid:
+            try:
+                proc = subprocess.run([OSASCRIPT, "-l", "JavaScript", os.path.join(OPS_DIR, "selftest_note_delete.js"), json.dumps({"id": nid})],
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+                step("note delete (sections cleanup)", proc.returncode == 0, None if proc.returncode == 0 else proc.stderr.decode("utf-8", "replace")[:200])
+            except subprocess.TimeoutExpired:
+                step("note delete (sections cleanup)", False, "timed out; delete the note called '%s sections' by hand" % stamp)
+
     overall = "pass" if all(s["ok"] for s in steps) else "fail"
     print(json.dumps({"helper_version": VERSION, "steps": steps, "overall": overall}, indent=2))
     return 0 if overall == "pass" else 1

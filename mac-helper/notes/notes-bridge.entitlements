@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- install.sh signs notes-bridge with this entitlement. The Notes store lives in the
+     group.com.apple.notes container; without the application-groups entitlement the container
+     does not resolve for this program and it finds no notes. It grants nothing else. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>group.com.apple.notes</string>
+  </array>
+</dict>
+</plist>

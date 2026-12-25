@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         # (Node runs the Notes and Reminders scripts against a fake object model)
         with:
           node-version: "20"
@@ -63,3 +63,16 @@ jobs:
             bench*.md
             bench*.json
             surface.md
+
+  # Supply chain: audit the hash-pinned runtime lockfile for known vulnerabilities.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Audit the pinned dependencies
+        run: |
+          pip install --require-hashes -r requirements-audit.lock
+          pip-audit -r requirements.lock

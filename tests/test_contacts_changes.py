@@ -105,7 +105,9 @@ def test_writes_here_update_the_cache_without_a_download(env):
     svc.search("")
     made = svc.create(name="Nia Example", emails=["nia@example.org"])
     assert names(svc.search("nia")) == ["Nia Example"]
-    svc.delete(made["uid"])
+    preview = svc.delete(made["uid"])
+    assert preview["deleted"] is False                       # deleting takes a second call with the preview's token
+    svc.delete(made["uid"], confirm_token=preview["confirm_token"])
     assert svc.search("nia")["total_matches"] == 0
     assert fake.count("REPORT") == 1                                                 # still the one first download
 

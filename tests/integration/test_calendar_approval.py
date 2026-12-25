@@ -72,7 +72,10 @@ def test_an_invitation_waits_and_release_writes_it_once(cal):
     assert ev is not None and len(list(ev.walk("VEVENT"))[0].get("attendee")) == 2
     with pytest.raises(CalendarError):                                    # the same create again: If-None-Match stops a second copy
         cal.release(q)
-    assert cal.delete_event(uid)["deleted"] is False                      # deleting an event with guests waits too
+    preview = cal.delete_event(uid)
+    assert preview["deleted"] is False and cal.outbox.pending() == []     # the preview alone queues nothing
+    held = cal.delete_event(uid, confirm_token=preview["confirm_token"])
+    assert held["deleted"] is False and len(cal.outbox.pending()) == 1    # deleting an event with guests waits too
     cal.release(cal.outbox.claim(cal.outbox.pending()[0].id))
     assert stored(cal, uid) is None
 
@@ -81,7 +84,8 @@ def test_events_without_guests_are_written_at_once(cal):
     r = cal.create_event(summary="Dentist", start=when(days=10, hour=9))
     assert r["created"] is True and cal.outbox.pending() == []
     assert cal.update_event(r["uid"], summary="Dentist (moved)")["updated"] is True
-    cal.delete_event(r["uid"])
+    preview = cal.delete_event(r["uid"])
+    cal.delete_event(r["uid"], confirm_token=preview["confirm_token"])
 
 
 def test_a_held_update_is_not_written_over_a_newer_version(cal):
@@ -100,7 +104,8 @@ def test_a_held_update_is_not_written_over_a_newer_version(cal):
         cal.release(q)
     ev = list(stored(cal, uid).walk("VEVENT"))[0]
     assert str(ev["summary"]) == "Board meeting" and str(ev["location"]) == "Room 4"   # nothing was overwritten
-    cal.delete_event(uid)
+    preview = cal.delete_event(uid)
+    cal.delete_event(uid, confirm_token=preview["confirm_token"])
 
 
 def test_without_an_approval_page_such_writes_are_refused(cal):

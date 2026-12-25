@@ -48,13 +48,45 @@ OP_MIN_HELPER: dict[str, str] = {
     "maps_travel_time": "0.6.0", "maps_search": "0.6.0",
     "imessage_chats": "0.6.0", "imessage_read": "0.6.0", "imessage_search": "0.6.0", "imessage_send": "0.6.0",
     **{op: "0.7.0" for op in ("health_summary", "health_day", "health_status", "health_refresh")},
+    # 0.9.11: workouts kept from the full Health export, listed by health_workouts
+    "health_workouts": "0.9.11",
     **{op: "0.5.0" for op in ("reminder_list_create", "reminder_list_update", "reminder_list_delete")},
     # 0.8.0: the list-delete preview counts every reminder in the list itself, and the delete checks that count
     **{f"reminder_list_delete.{arg}": "0.8.0" for arg in ("preview", "expected")},
+    # 0.9.10: deleting one reminder previews first and re-checks the title it showed, for the server's two-step delete
+    **{f"reminder_delete.{arg}": "0.9.10" for arg in ("preview", "expected")},
     # "op.argument": an argument an older helper would reject as unknown
     **{f"{op}.{arg}": "0.5.0" for op, args in (("reminders_list", ("completed", "completed_since", "completed_before")),
                                                ("reminder_create", ("repeat", "alerts_before", "alerts_at")),
                                                ("reminder_update", ("repeat", "clear_repeat", "alerts_before", "alerts_at")))
+       for arg in args},
+    # 0.9.3: restoring a note from its backup (the helper runs it itself when a checklist rewrite
+    # cannot be completed; it is listed so the two operation tables agree)
+    "note_checklist_restore": "0.9.3",
+    # 0.9.4: listing and fetching a note's attachments, through the helper's notes bridge
+    "note_attachments": "0.9.4", "note_attachment_data": "0.9.4", "note_attachment_add": "0.9.4",
+    # 0.9.9: read-only Photos through the helper's PhotoKit program
+    "photos_search": "0.9.9", "photos_albums": "0.9.9", "photos_metadata": "0.9.9", "photos_data": "0.9.9", "photos_status": "0.9.9",
+    # 0.9.11: the Photos write operations (the server registers its Photos write tools only under ENABLE_PHOTOS_WRITE)
+    **{op: "0.9.11" for op in ("photos_set_favorite", "photos_create_album", "photos_album_add", "photos_album_remove",
+                               "photos_trash")},
+    # 0.9.6: a note's pin state and tags, notes by tag, and smart folders, through the notes bridge;
+    # section edits ride on note_update's new arguments
+    **{op: "0.9.6" for op in ("note_meta", "note_set_pinned", "note_tag_add", "note_tag_remove",
+                              "note_tags", "notes_by_tag", "note_smart_folders", "note_smart_folder_create")},
+    **{f"note_update.{arg}": "0.9.6" for arg in ("heading", "section_action")},
+    # 0.9.8: flagged and Urgent reminders, pinned and Groceries lists, smart lists, templates, image and file attachments
+    **{op: "0.9.8" for op in ("reminder_set_flagged", "reminder_set_urgent", "reminder_list_set_pinned",
+                              "reminder_list_set_groceries", "reminder_smart_lists", "reminder_smart_list_create",
+                              "reminder_smart_list_delete", "reminder_templates", "reminder_template_create",
+                              "reminder_template_apply", "reminder_template_delete", "reminder_attachments",
+                              "reminder_attachment_add_image", "reminder_attachment_add_file")},
+    # 0.9.0: URL, tags and location alarms on reminders
+    **{f"{op}.{arg}": "0.9.0" for op, args in (("reminder_create", ("url", "tags", "location_latitude", "location_longitude",
+                                                     "location_title", "location_radius_meters", "location_proximity")),
+                                               ("reminder_update", ("url", "tags", "location_latitude", "location_longitude",
+                                                                    "location_title", "location_radius_meters", "location_proximity",
+                                                                    "clear_location")))
        for arg in args},
 }
 
@@ -80,12 +112,46 @@ OPS: dict[str, dict[str, tuple[str, bool, int]]] = {
                        "completed_before": ("iso", False, 40)},
     "reminder_create": {"title": ("str", True, 500), "list": ("str", False, 200), "list_id": ("str", False, 200), "notes": ("str", False, 20000), "due": ("iso", False, 40),
                         "priority": ("int", False, 9), "repeat": ("str", False, 300), "alerts_before": ("str", False, 200),
-                        "alerts_at": ("str", False, 600)},
+                        "alerts_at": ("str", False, 600), "url": ("str", False, 2000), "tags": ("str", False, 500),
+                        "location_latitude": ("str", False, 20), "location_longitude": ("str", False, 20),
+                        "location_title": ("str", False, 200), "location_radius_meters": ("int", False, 100000),
+                        "location_proximity": ("str", False, 6),
+                        "section": ("str", False, 200), "section_id": ("str", False, 200)},
+    "reminder_sections": {"list": ("str", False, 200), "list_id": ("str", False, 200)},
+    "reminder_section_create": {"name": ("str", True, 200), "list": ("str", False, 200), "list_id": ("str", False, 200)},
+    "reminder_section_set": {"id": ("str", True, 500), "section": ("str", False, 200), "section_id": ("str", False, 200),
+                             "clear_section": ("bool", False, 0)},
+    "reminder_subtasks": {"id": ("str", True, 500)},
+    "reminder_set_flagged": {"id": ("str", True, 500), "flagged": ("bool", True, 0)},
+    "reminder_set_urgent": {"id": ("str", True, 500), "urgent": ("bool", True, 0)},
+    "reminder_list_set_pinned": {"list": ("str", False, 200), "list_id": ("str", False, 200), "pinned": ("bool", True, 0)},
+    "reminder_list_set_groceries": {"list": ("str", False, 200), "list_id": ("str", False, 200), "groceries": ("bool", True, 0),
+                                    "locale": ("str", False, 40)},
+    "reminder_smart_lists": {},
+    "reminder_smart_list_create": {"name": ("str", True, 200), "match": ("str", False, 3), "tags": ("str", False, 500),
+                                   "priorities": ("str", False, 100), "flagged": ("bool", False, 0)},
+    "reminder_smart_list_delete": {"id": ("str", True, 500)},
+    "reminder_templates": {},
+    "reminder_template_create": {"name": ("str", True, 200), "list": ("str", False, 200), "list_id": ("str", False, 200),
+                                 "include_completed": ("bool", False, 0)},
+    "reminder_template_apply": {"id": ("str", True, 500), "name": ("str", False, 200)},
+    "reminder_template_delete": {"id": ("str", True, 500)},
+    "reminder_attachments": {"id": ("str", True, 500)},
+    "reminder_attachment_add_image": {"id": ("str", True, 500), "filename": ("str", False, 200),
+                                      "image_base64": ("str", True, 7000000)},
+    "reminder_attachment_add_file": {"id": ("str", True, 500), "filename": ("str", True, 200),
+                                     "file_base64": ("str", True, 7000000)},
+    "reminder_subtask_create": {"id": ("str", True, 500), "title": ("str", True, 500), "notes": ("str", False, 20000),
+                                "due": ("iso", False, 40), "priority": ("int", False, 9)},
     "reminder_update": {"id": ("str", True, 500), "title": ("str", False, 500), "notes": ("str", False, 20000), "due": ("iso", False, 40),
                         "clear_due": ("bool", False, 0), "priority": ("int", False, 9), "repeat": ("str", False, 300),
-                        "clear_repeat": ("bool", False, 0), "alerts_before": ("str", False, 200), "alerts_at": ("str", False, 600)},
+                        "clear_repeat": ("bool", False, 0), "alerts_before": ("str", False, 200), "alerts_at": ("str", False, 600),
+                        "url": ("str", False, 2000), "tags": ("str", False, 500),
+                        "location_latitude": ("str", False, 20), "location_longitude": ("str", False, 20),
+                        "location_title": ("str", False, 200), "location_radius_meters": ("int", False, 100000),
+                        "location_proximity": ("str", False, 6), "clear_location": ("bool", False, 0)},
     "reminder_complete": {"id": ("str", True, 500), "completed": ("bool", False, 0)},
-    "reminder_delete": {"id": ("str", True, 500)},
+    "reminder_delete": {"id": ("str", True, 500), "preview": ("bool", False, 0), "expected": ("str", False, 500)},
     "reminder_move": {"id": ("str", True, 500), "list": ("str", False, 200), "list_id": ("str", False, 200)},
     "reminder_list_create": {"name": ("str", True, 200), "account": ("str", False, 200)},
     "reminder_list_update": {"list_id": ("str", True, 200), "name": ("str", True, 200)},
@@ -94,13 +160,27 @@ OPS: dict[str, dict[str, tuple[str, bool, int]]] = {
     # Notes
     "note_folders": {},
     "notes_list": {"folder": ("str", False, 200), "query": ("str", False, 200), "search_body": ("bool", False, 0), "limit": ("int", False, 100)},
-    "note_read": {"id": ("str", True, 500), "max_chars": ("int", False, 100000)},
-    "note_create": {"title": ("str", True, 500), "body": ("str", False, 100000), "folder": ("str", False, 200)},
+    "note_read": {"id": ("str", True, 500), "max_chars": ("int", False, 100000), "format": ("str", False, 8)},
+    "note_create": {"title": ("str", True, 500), "body": ("str", False, 100000), "folder": ("str", False, 200), "format": ("str", False, 8)},
     "note_delete": {"id": ("str", True, 500), "title": ("str", True, 500)},
     "note_folder_create": {"name": ("str", True, 200), "account": ("str", False, 200), "parent_id": ("str", False, 500)},
     "note_move": {"id": ("str", True, 500), "title": ("str", True, 500), "folder_id": ("str", False, 500), "folder": ("str", False, 200)},
     "note_update": {"id": ("str", True, 500), "title": ("str", True, 500), "expected_hash": ("str", True, 8), "text": ("str", True, 100000),
-                    "mode": ("str", True, 7)},
+                    "mode": ("str", True, 7), "format": ("str", False, 8), "heading": ("str", False, 200), "section_action": ("str", False, 7)},
+    "note_checklist_restore": {"id": ("str", True, 500), "title": ("str", True, 500)},
+    # Notes attachments: answered by the Mac helper's notes bridge itself (attachment bytes are not in a note's body)
+    "note_attachments": {"id": ("str", True, 500)},
+    "note_attachment_data": {"id": ("str", True, 500), "attachment_id": ("str", True, 100), "max_bytes": ("int", False, 7340032)},
+    "note_attachment_add": {"id": ("str", True, 500), "uti": ("str", True, 200), "filename": ("str", True, 500), "content_base64": ("str", True, 10000000)},
+    # Notes pin, tags and smart folders: answered by the notes bridge itself, like the attachments
+    "note_meta": {"id": ("str", True, 500)},
+    "note_set_pinned": {"id": ("str", True, 500), "pinned": ("bool", True, 0)},
+    "note_tag_add": {"id": ("str", True, 500), "tag": ("str", True, 100)},
+    "note_tag_remove": {"id": ("str", True, 500), "tag": ("str", True, 100)},
+    "note_tags": {},
+    "notes_by_tag": {"tag": ("str", True, 100), "limit": ("int", False, 100)},
+    "note_smart_folders": {},
+    "note_smart_folder_create": {"name": ("str", True, 200), "tags": ("str", True, 500)},
     # iCloud Drive (paths are relative to the Drive; see ops/drive.py)
     "drive_list": {"path": ("str", False, 1000), "include_hidden": ("bool", False, 0), "limit": ("int", False, 1000)},
     "drive_search": {"query": ("str", True, 200), "path": ("str", False, 1000), "limit": ("int", False, 200)},
@@ -117,6 +197,20 @@ OPS: dict[str, dict[str, tuple[str, bool, int]]] = {
     "maps_travel_time": {"origin": ("str", True, 500), "destination": ("str", True, 500), "mode": ("str", False, 10),
                          "depart_at": ("iso", False, 40), "arrive_at": ("iso", False, 40), "alternatives": ("bool", False, 0)},
     "maps_search": {"query": ("str", True, 200), "near": ("str", False, 500), "limit": ("int", False, 20)},
+    # Photos (bin/photos-cli, PhotoKit; search, albums, metadata and image data from the owner's own library, plus write
+    # operations the server only ever sends when its Photos write tools are registered: ENABLE_PHOTOS_WRITE, off by default)
+    "photos_search": {"after": ("iso", False, 40), "before": ("iso", False, 40), "person": ("str", False, 200),
+                      "place": ("str", False, 200), "keyword": ("str", False, 200), "album_id": ("str", False, 500),
+                      "media_type": ("str", False, 10), "favorites_only": ("bool", False, 0), "limit": ("int", False, 200)},
+    "photos_albums": {},
+    "photos_metadata": {"id": ("str", True, 500)},
+    "photos_data": {"id": ("str", True, 500), "size": ("str", False, 10), "max_bytes": ("int", False, 7340032)},
+    "photos_status": {},
+    "photos_set_favorite": {"id": ("str", True, 500), "favorite": ("bool", True, 0)},
+    "photos_create_album": {"title": ("str", True, 200)},
+    "photos_album_add": {"album_id": ("str", True, 500), "id": ("str", True, 500)},
+    "photos_album_remove": {"album_id": ("str", True, 500), "id": ("str", True, 500)},
+    "photos_trash": {"id": ("str", True, 500)},
     # iMessage (ops/imessage.py; the owner's own ~/Library/Messages/chat.db, read-only)
     "imessage_chats": {"limit": ("int", False, 1000), "since": ("iso", False, 40), "include_archived": ("bool", False, 0),
                        "exclude": ("str", False, 4000)},
@@ -130,6 +224,8 @@ OPS: dict[str, dict[str, tuple[str, bool, int]]] = {
     # Apple Health (ops/health.py on the Mac: daily figures from the owner's iPhone exports, kept in a private store there)
     "health_summary": {"start": ("iso", True, 40), "end": ("iso", False, 40)},
     "health_day": {"date": ("iso", True, 40), "metric": ("str", True, 40)},
+    "health_workouts": {"start": ("iso", False, 40), "end": ("iso", False, 40), "activity": ("str", False, 80),
+                        "limit": ("int", False, 500)},
     "health_status": {},
     "health_refresh": {},
 }

@@ -318,7 +318,7 @@ def test_a_draft_whose_mail_ended_unclear_is_not_queued_again_also_after_the_ret
     mail's status, also once keep_days dropped the row (the tombstone); fails_when=a second mail waits, or the answer hides how it
     ended; no_claim=the draft in Drafts (it stays there; only the owner can send it from Mail)."""
     mail, server, _, _ = env
-    draft = email.message_from_bytes(b"From: me@icloud.com\r\nTo: jana@example.org\r\nSubject: Lunch\r\nMessage-ID: <d1@icloud.com>\r\n\r\nNoon?\r\n",
+    draft = email.message_from_bytes(b"From: me@icloud.com\r\nTo: jana@example.org\r\nSubject: Lunch\r\nMessage-ID: <d1@example.org>\r\n\r\nNoon?\r\n",
                                      policy=policy.default)
     monkeypatch.setattr(MailService, "_load_draft", lambda self, c, folder, uid, uv: ("Drafts", draft, 7))
     item = mail.send_draft(4)["outbox_id"]
@@ -390,7 +390,7 @@ def test_the_server_moves_held_mail_to_the_mail_types_once(tmp_path, monkeypatch
         monkeypatch.setenv(k, v)
     s = Settings.from_env()
     old = Outbox(str(tmp_path), 3600, 20)
-    a = old.add(b"From: me@icloud.com\r\nTo: jana@example.org\r\nSubject: Lunch\r\nMessage-ID: <a1@icloud.com>\r\n\r\nNoon?\r\n", ["jana@example.org"])
+    a = old.add(b"From: me@icloud.com\r\nTo: jana@example.org\r\nSubject: Lunch\r\nMessage-ID: <a1@example.org>\r\n\r\nNoon?\r\n", ["jana@example.org"])
     rows = Store(str(tmp_path), "mail", 3600, 20, tombstones=True, type_of=mail_type_of, report_type=False)   # as 6a kept them
     big = bytes(range(256)) * (5 * 1024 * 1024 // 256)
 
@@ -420,7 +420,7 @@ def test_the_server_moves_held_mail_to_the_mail_types_once(tmp_path, monkeypatch
     assert json.loads(box.versions(fwd.id)[0]["raw"])["params"]["message"] != json.loads(box.versions(fwd.id)[1]["raw"])["params"]["message"]
     assert json.loads(got[fwd.id].raw)["params"]["followup"] == fwd2.followup
     assert json.loads(got[long_].raw)["params"]["message_blob"] and len(got[f].raw) < 4000
-    assert mail.message_of(got[a.id])["Message-ID"] == "<a1@icloud.com>"
+    assert mail.message_of(got[a.id])["Message-ID"] == "<a1@example.org>"
     assert (tmp_path / "outbox.json.migrated").exists() and not (tmp_path / "outbox.json").exists()
     lines = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines() if "approval.migrated" in x]
     assert sorted((e["details"]["outbox_id"], e["details"]["old_sha256"], e["details"]["sha256"]) for e in lines) == \

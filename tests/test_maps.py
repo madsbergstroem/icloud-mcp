@@ -56,6 +56,20 @@ def test_exactly_the_given_arguments_go_to_the_mac_and_repeats_come_from_the_cac
     assert seen[1][1] == {"query": "bike repair", "near": "Utrecht", "limit": 20}      # limit capped at 20
 
 
+def test_opening_hours_from_the_mac_pass_through_untouched(s):
+    place = {"name": "Centraal Museum", "latitude": 52.083, "longitude": 5.126,
+             "opening_hours": [{"day": "monday", "intervals": []},
+                               {"day": "tuesday", "intervals": [{"opens": "11:00", "closes": "17:00"}]}],
+             "open_now": True}
+
+    async def go():
+        mcp, _ = create_server(s)
+        mcp._icloud_bridge.call = lambda op, a=None: {"places": [place]}
+        return json.loads((await mcp.call_tool("maps_search_places", {"query": "Centraal Museum", "near": "Utrecht"})).content[0].text)
+    out = asyncio.run(go())
+    assert out["places"] == [place]                     # hours and open_now reach the caller exactly as the Mac sent them
+
+
 def test_a_different_time_is_never_answered_from_the_cache(s):
     seen = []
 

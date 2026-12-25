@@ -24,7 +24,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from . import access_sso
-from .auth import OwnerOAuthProvider
+from .auth import OwnerOAuthProvider, client_source
 from .config import Settings
 from .gate.actions import Rechecked, Revised
 
@@ -166,10 +166,11 @@ def register_outbox_routes(mcp: Any, provider: OwnerOAuthProvider, settings: Set
     @mcp.custom_route("/outbox", methods=["POST"])
     async def outbox_post(request: Request) -> Response:
         form = await request.form()
-        if not provider.login_allowed():
+        source = client_source(request)
+        if not provider.login_allowed(source):
             return login("Too many failed attempts. Try again in 15 minutes.", 429)
         if not hmac.compare_digest(str(form.get("password", "")).encode(), settings.owner_password.encode()):
-            provider.record_failure()
+            provider.record_failure(source)
             log.warning("Failed owner-password attempt on /outbox")
             return login("Incorrect password.", 401)
         return await asyncio.to_thread(_queue_page)

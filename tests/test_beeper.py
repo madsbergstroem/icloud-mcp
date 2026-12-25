@@ -51,6 +51,8 @@ ACCOUNTS_TEXT = """# Accounts
 
 
 BEEPER_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z")   # the only time Beeper's MCP takes (live, 2026-11-12)
+# a day before the run, so a filter on the chat's age (BEEPER_MAX_AGE_DAYS) keeps it on any date; a fixed day falls out of a 30-day window
+YESTERDAY = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def beeper_times(**dates: str) -> None:
@@ -136,7 +138,7 @@ class FakeGateway:
             names = PEOPLE.get(c["id"], [])[:people] if people else []
             with_ = f" with {', '.join(names)}." if names else "."
             return (f"## {c['title']} (chatID: {c['id']})\nChat on {c['network']} ({c['accountID']}){with_}\n**Type**: {c['type']}\n"
-                    "**Last Activity**: 2026-11-11T18:22:38.000Z\nThis chat is pinned.\n")
+                    f"**Last Activity**: {YESTERDAY}\nThis chat is pinned.\n")
 
         @server.tool(name="beeper-search_chats")
         def search_chats(query: str = "", limit: int = 50, type: str = "", unreadOnly: bool = False, accountIDs: list[str] | None = None,
@@ -164,6 +166,8 @@ class FakeGateway:
         def search_messages(query: str = "", chatIDs: list[str] | None = None, dateAfter: str = "", dateBefore: str = "",
                             limit: int = 20) -> str:
             beeper_times(dateAfter=dateAfter, dateBefore=dateBefore)
+            if limit > 20:                                     # as Beeper's MCP: 400 Invalid input
+                raise ValueError("Invalid input")
             self.msearch_calls.append({"query": query, "chatIDs": chatIDs, "dateAfter": dateAfter, "dateBefore": dateBefore, "limit": limit})
             out = []
             for cid, msgs in self.messages.items():

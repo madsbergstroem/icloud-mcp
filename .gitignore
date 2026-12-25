@@ -15,6 +15,8 @@
 !Dockerfile
 !docker-compose.yml
 !pyproject.toml
+!requirements.lock
+!requirements-audit.lock
 !packaging/
 !packaging/mcpb/
 !packaging/mcpb/*.py
@@ -35,9 +37,16 @@
 !mac-helper/pdftext/*.swift
 !mac-helper/maps/
 !mac-helper/maps/*.swift
+!mac-helper/photos/
+!mac-helper/photos/*.swift
+!mac-helper/photos/Info.plist
 !mac-helper/eventkit/
 !mac-helper/eventkit/*.swift
 !mac-helper/eventkit/Info.plist
+!mac-helper/notes/
+!mac-helper/notes/*.swift
+!mac-helper/notes/Info.plist
+!mac-helper/notes/*.entitlements
 !menubar/
 !menubar/README.md
 !menubar/Package.swift
@@ -106,6 +115,8 @@
 !dev/*.conf
 !dev/*.sh
 !dev/provenance.toml
+!dev/hooks/
+!dev/hooks/pre-push
 !docs/
 !docs/*.md
 !docs/examples/
@@ -116,6 +127,7 @@
 !docs/screenshots/*/*.jpg
 
 # Belt and braces: these must never be tracked, whatever the rules above say.
+dev/privacy-denylist.local.txt
 .env
 .env.*
 !.env.example
