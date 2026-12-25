@@ -7,8 +7,14 @@ Update the Mac helper before the server whenever its version changes.
 
 - **Based on upstream 0.14.1 (fork).** The fork now carries everything up to upstream release 0.14.1.
 
-- **A client can watch for messages that did not go out (fork).** The server offers the MCP events extension (beta, SEP-3415) with one
-  event, `delivery.failed`: an approved iMessage, Beeper message (Telegram among its networks), mail or other action failed and waits
+- **An agent can be told how its requests ended (fork).** A client with MCP events can subscribe to `approval.status`: a request was
+  sent, discarded or ran out, or it is not certain that it went out. The event carries ids, codes and a hash, never a text, name or
+  recipient. Clients poll for it, or get it by a signed webhook when the URL's host is on `NOTICE_HOSTS`. A subscription lasts up to
+  24 hours unless the client renews it, survives a restart, and ends when you sign the app out. Receivers under Settings, Notices
+  work as before.
+
+- **A client can watch for messages that did not go out (fork).** The server offers the MCP events extension (beta, SEP-3415) with the
+  event `delivery.failed`: an approved iMessage, Beeper message (Telegram among its networks), mail or other action failed and waits
   for you again, or it is not certain that it went out. The event carries the request's id, action type, outcome, attempt and time,
   never a text, name or recipient. Clients poll for it, a poll goes on where the last one stopped even after a restart, and nothing
   changes for clients without events. There is nothing to set up on the server. It needs MCP protocol 2026-07-28.

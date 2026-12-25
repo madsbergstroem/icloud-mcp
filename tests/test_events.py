@@ -279,10 +279,10 @@ async def test_a_client_discovers_lists_and_polls_over_http(web, hub, json_mode)
         _, got = await ask("server/discover")
         assert got["result"]["capabilities"]["extensions"][EXTENSION] == {}
         _, got = await ask("events/list")
-        (kind,) = got["result"]["events"]
+        kinds = got["result"]["events"]
         assert got["result"]["resultType"] == "complete" and "nextCursor" not in got["result"]
-        assert kind["name"] == E.NAME and kind["delivery"] == ["poll"]
-        for schema in (kind["inputSchema"], kind["payloadSchema"]):
+        assert [(k["name"], k["delivery"]) for k in kinds] == [(E.STATUS, ["poll"]), (E.NAME, ["poll"])]     # no NOTICE_HOSTS: no webhook
+        for schema in (k[x] for k in kinds for x in ("inputSchema", "payloadSchema")):
             jsonschema.Draft202012Validator.check_schema(schema)
 
         _, got = await ask("events/poll", {"name": E.NAME, "arguments": {}, "cursor": None}, name=E.NAME)

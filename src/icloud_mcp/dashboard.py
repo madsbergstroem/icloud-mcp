@@ -580,7 +580,8 @@ def register_dashboard(mcp: Any, provider: Any, s: Settings, audit: AuditLog, so
             reg = registry.get(type_id) if registry is not None else None
             return getattr(reg, "status_kind", None) if reg is not None else ("mail" if type_id.startswith("mail.") else None)
         d.notices = NoticeService(s.data_dir, [store], hosts=s.notice_hosts, private_hosts=s.notice_private_hosts,
-                                  keep_days=s.audit_keep_days, kinds=notice_kind)
+                                  keep_days=s.audit_keep_days, kinds=notice_kind,
+                                  client_known=lambda client: client in provider.clients)
         d.notices.start()
         if getattr(audit, "proof", None) is not None:        # package 8 (D8-5): checkpoints to the receivers that opted in
             audit.on_checkpoint = d.notices.offer_checkpoint

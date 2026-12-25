@@ -4,14 +4,26 @@ and what a green run does not prove."""
 import base64
 import json
 import os
+from typing import Any
 
+import httpx2
 import jsonschema
 import pytest
+from mcp import types
+from mcp.client.session import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.exceptions import MCPError
+from pydantic import TypeAdapter
 
 from icloud_mcp.gate import events as E
 from icloud_mcp.gate import notices as N
 
-from test_notices import HOST, PUBLIC_IP, URL, Receiver, add, every_row_of_the_status_table, kinds, reopen, rows, setup, verify
+import test_oauth_flow as oauth
+from test_dashboard import web  # noqa: F401  (a fixture)
+from test_events import rpc
+from test_external_approvals import hub  # noqa: F401  (a fixture)
+from test_notices import HOST, PUBLIC_IP, URL, HttpsReceiver, Receiver, add, every_row_of_the_status_table, kinds, reopen, rows, setup, verify
+from test_oauth_logging import sign_in
 
 APP = "app-one"
 
@@ -237,3 +249,86 @@ def test_a_poll_gives_the_same_events_as_the_webhook(tmp_path, monkeypatch):
         assert got["truncated"] and got["events"] == [] and got["cursor"] == cursor, bad
     clock.tick(600)
     assert svc.poll({}, "e0", 10, max_age=60) == {"events": [], "cursor": cursor, "truncated": True, "more": False}
+
+
+# -- over HTTP ---------------------------------------------------------------------------------------------------------------
+def params(url=URL, **kw):
+    return {"name": E.STATUS, "arguments": {}, "delivery": {"mode": "webhook", "url": url, "secret": secret()}, "ttlMs": 86_400_000, **kw}
+
+
+async def test_subscribe_and_unsubscribe_over_http(web, hub):
+    """protects: the wire form of both methods and their error codes. fails_when: a result lacks a field, a refusal has another
+    code, a wrong Mcp-Name passes, the log names the URL's path or the secret, or signing out leaves the subscription.
+    no_claim: a real client; the next test uses the SDK's."""
+    app, mcp, *_ = web(NOTICE_HOSTS=HOST)
+    svc = mcp._icloud_dashboard.notices
+    svc.autostart = False
+    async with oauth.client_for(app) as c:
+        client_id, token, _ = await sign_in(c)
+
+        async def ask(method, p, name=E.STATUS):
+            r = await c.post("/mcp", **rpc(token, method, p, name=name))
+            return r.status_code, r.json()
+
+        _, got = await ask("events/list", {}, None)
+        assert {k["name"]: k["delivery"] for k in got["result"]["events"]} == {E.STATUS: ["poll", "webhook"], E.NAME: ["poll"]}
+        _, got = await ask("events/subscribe", params())
+        first = got["result"]
+        assert set(first) - {"_meta"} == {"resultType", "id", "refreshBefore", "cursor", "truncated"} and first["refreshBefore"].endswith("Z")
+        _, got = await ask("events/subscribe", params(), None)                       # Hermes Agent sends no Mcp-Name
+        assert got["result"]["id"] == first["id"]
+        assert got["result"]["deliveryStatus"] == {"active": True, "lastDeliveryAt": None, "lastError": None}
+        assert [s["client"] for s in svc._subs] == [client_id]
+        bad = {**params()["delivery"], "secret": "short"}
+        for p, name, code in ((params(), "other", -32020), (params("https://elsewhere.example.net/x"), E.STATUS, -32024),
+                              (params(delivery=bad), E.STATUS, -32602), (params(URL.replace("https", "http")), E.STATUS, -32602),
+                              (params(arguments={"statuses": ["lost"]}), E.STATUS, -32602), (params(ttlMs=-1), E.STATUS, -32602),
+                              (params(delivery={**bad, "mode": "push"}), E.STATUS, -32026), (params(name=E.NAME), E.NAME, -32026)):
+            status, got = await ask("events/subscribe", p, name)
+            assert got["error"]["code"] == code, (p, got)
+            assert "short" not in json.dumps(got) and (code != -32020 or status == 400)
+        gone = {"name": E.STATUS, "arguments": {}, "delivery": {"url": URL}}
+        assert (await ask("events/unsubscribe", gone))[1]["result"]["resultType"] == "complete"
+        assert (await ask("events/unsubscribe", gone))[1]["error"] | {"message": ""} == {"code": -32023, "message": "", "data": {"kind": "subscription"}}
+        lines = [e for e in mcp._icloud_dashboard.audit.entries(100) if e["action"].startswith("notice.")]
+        assert sorted(e["action"] for e in lines) == ["notice.subscribed", "notice.unsubscribed"]
+        assert "/sendgate" not in json.dumps(lines) and "whsec_" not in json.dumps(lines) and HOST in lines[0]["summary"]
+        await ask("events/subscribe", params())
+        mcp._icloud_dashboard.provider.sign_out(client_id)
+        assert svc._live() == []
+
+
+async def test_the_sdks_client_subscribes_the_way_hermes_agent_does(web, hub, tmp_path):
+    """protects: Hermes Agent 1.0.8's calls: discover, events/list, events/subscribe and events/unsubscribe as untyped requests of
+    the SDK's client, without Mcp-Name, then a delivery over real TLS. fails_when: one is refused, its answer lacks what Hermes
+    stores (id, refreshBefore, cursor), or the event does not verify with the client's secret. no_claim: Hermes itself."""
+    import time
+    app, mcp, *_ = web(NOTICE_HOSTS=HOST, NOTICE_PRIVATE_HOSTS=HOST)
+    svc = mcp._icloud_dashboard.notices
+    svc.autostart = False
+    rx = HttpsReceiver(tmp_path, [200], [secret()], time.time)
+    svc.resolve, svc.ssl_context = (lambda h, p: ["127.0.0.1"]), rx.client_ctx
+    url = f"https://{HOST}:{rx.port}/webhooks/mcp-icloud-0123"
+
+    async def send(session, method, p):
+        return await session.send_request(types.Request[dict[str, Any], str](method=method, params=p), TypeAdapter(dict[str, Any]))
+    try:
+        async with oauth.client_for(app) as c:
+            _, token, _ = await sign_in(c)
+            async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), headers={"Authorization": f"Bearer {token}"}) as http, \
+                    streamable_http_client(f"{oauth.BASE}/mcp", http_client=http) as streams, ClientSession(streams[0], streams[1]) as session:
+                await session.discover()
+                assert E.STATUS in [e["name"] for e in (await send(session, "events/list", {}))["events"]]
+                got = await send(session, "events/subscribe", params(url))
+                assert got["id"].startswith("sub_") and got["refreshBefore"] and got["cursor"] == "e0"
+                item = end(svc.boxes[0])
+                svc.run_once()
+                (call,) = rx.got
+                assert call["valid"] and json.loads(call["body"])["data"]["id"] == item and call["headers"]["x-mcp-subscription-id"] == got["id"]
+                gone = {"name": E.STATUS, "arguments": {}, "delivery": {"url": url}}
+                await send(session, "events/unsubscribe", gone)
+                with pytest.raises(MCPError) as e:
+                    await send(session, "events/unsubscribe", gone)
+                assert e.value.code == -32023
+    finally:
+        rx.close()

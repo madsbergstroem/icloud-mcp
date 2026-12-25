@@ -321,6 +321,14 @@ def _audit_archive(op: str, backend: str, chat_id: str, result: str) -> None:
                   backend=backend, result=result, chat_id=chat_id[:300])
 
 
+def _audit_subscription(what: str, host: str, statuses: list[str]) -> None:
+    """The activity log's line for an app that subscribed to events or ended that (gate/events.py): the host, never the URL."""
+    if _audit is not None:
+        who, cid = _caller()
+        summary = f"Subscribed {host} to how requests end" if what == "subscribed" else f"Ended the subscription of {host}"
+        _audit.record(f"notice.{what}", actor=who, via=cid, summary=summary, host=host, statuses=", ".join(statuses))
+
+
 def is_paused() -> bool:
     return bool(_pause_file) and os.path.exists(_pause_file)
 _DRIVE_PATH = "Path inside iCloud Drive, relative to its root, e.g. 'Documents/Tax'. '' or omitted = the root."
@@ -688,7 +696,8 @@ def _finish(mcp: MCPServer, s: Settings) -> None:
     box = getattr(mcp, "_icloud_outboxes", {}).get("external")
     if box is not None and "approval_status" in tools:      # events say no more than that tool, so they exist only beside it
         from .gate.events import DeliveryEvents
-        mcp._apply_extension(DeliveryEvents(box))           # the gate is wired after the MCPServer was made
+        notices = getattr(getattr(mcp, "_icloud_dashboard", None), "notices", None)
+        mcp._apply_extension(DeliveryEvents(box, notices, _audit_subscription))           # the gate is wired after the MCPServer was made
     if s.agent_notes_file:
         @mcp.resource("icloud://agent-notes", name="agent-notes", title="The owner's own rules",
                       description="The owner's rules for agents (AGENT_NOTES_FILE), read fresh on every request.",

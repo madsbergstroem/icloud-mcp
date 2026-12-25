@@ -120,7 +120,7 @@ Rules every package keeps:
 | 6 | Mail on the same | connector | 1, 3 | yes (6a, 6b) |
 | 7 | `plugin_api` version 1; Beeper's settings leave the core configuration | gate | 1 | yes (spec) |
 | 8 | Signed checkpoints of the log, export | gate | 3 | yes (spec) |
-| 9 | Notices of decisions: a status ledger (9a), then webhook delivery (9b); MCP events, so far `delivery.failed` by poll | gate | 3 | yes (9a, 9b, `delivery.failed`) |
+| 9 | Notices of decisions: a status ledger (9a), then webhook delivery (9b); MCP events: `approval.status` by poll and webhook, `delivery.failed` by poll | gate | 3 | yes |
 | 10 | Standing approval: the owner names people a type may reach without waiting, through a request the owner approves | gate | 3, 5b, 6 | yes |
 
 ```
@@ -1405,7 +1405,7 @@ through its normal tools.
 |--------------|-------|
 | Notices of status changes, for every request `approval_status` can answer about | A way in: an outside system queuing a request by webhook (D9-1) |
 | Receivers the owner configures, on a host list | Receivers an agent subscribes itself (MCP events, below) |
-| Delivery by webhook, signed per Standard Webhooks | `approval.status` through MCP events; `delivery.failed` is built (below) |
+| Delivery by webhook, signed per Standard Webhooks | `approval.status` and `delivery.failed` through MCP events (built, below) |
 | `approval_status(since=...)` reading the same notices | "Reply arrived" for mail and iMessage (below) |
 
 `approval_status` answers about every request on the instance, whoever queued it (`gate/status.py:180-204` filters by nothing).
@@ -1586,7 +1586,7 @@ which SEP-3415 counts as one of the four ways to confirm a receiver ("The URL ma
 #### As built: `delivery.failed` by poll
 
 SEP-3415 is final and the extension is in beta (read 2026-12-26). The Python SDK pinned here (2.2.0) has no events, so
-`gate/events.py` serves `events/list` and `events/poll` through the SDK's extension API, for protocol revision 2026-07-28 and later.
+`gate/events.py` serves the methods through the SDK's extension API, for protocol revision 2026-07-28 and later.
 
 - The event: an approved request did not go out (`failed`, it waits for the owner again unless it expired) or may have gone out
   (`unclear`, never sent again, also after a stop of the server). A Mac or gateway that cannot be reached at the approval counts as
@@ -1601,8 +1601,8 @@ SEP-3415 is final and the extension is in beta (read 2026-12-26). The Python SDK
   request after `AUDIT_KEEP_DAYS`.
 - Cursor: `d<seq>`, valid across restarts. No cursor starts from now. A cursor that is unknown or lies before what is kept, and a
   `maxAgeMs` that skips events, answer `truncated: true`.
-- Poll only. Push needs a streamed response, and `MCP_JSON_RESPONSE` is on by default. `events/stream` and `events/subscribe` answer
-  `Unsupported` (-32026).
+- Poll only. Push needs a streamed response, and `MCP_JSON_RESPONSE` is on by default. `events/stream`, and `events/subscribe` for this
+  type, answer `Unsupported` (-32026).
 - Over HTTP the `Mcp-Name` header must name the event; otherwise the answer is 400 with `HeaderMismatch` (-32020).
 - The extension is offered only while `approval_status` is a tool of the server. Like that tool it answers while the server is
   paused. Polls are not written to the activity log.
@@ -1610,6 +1610,36 @@ SEP-3415 is final and the extension is in beta (read 2026-12-26). The Python SDK
 Rollback: the previous version ignores the table and writes no rows, so failures from that time have no event.
 
 Tests: `tests/test_events.py`. Not covered: a real Mac, a real Beeper gateway and Claude Code's own client.
+
+#### As built: `approval.status` by poll and webhook
+
+Make-vs-Buy: no release of the Python SDK has events (2.4.1 is the latest, #3822 is open and keeps its subscriptions in memory), so
+the methods are served through the SDK's extension API and the delivery is the one in `gate/notices.py`.
+
+- The event is a row of the status ledger. `data` is {id, kind, action_type, status, reason, edited, sha256}, what a notice says, and
+  the cursor is beside it, where SEP-3415 has it.
+- Arguments: `statuses`, `kinds` and `action_types`. Without `statuses` a subscription brings `sent`, `unclear`, `discarded` and
+  `expired`. `waiting` and `withdrawn` come only when named, and checkpoints of the log never do.
+- `eventId` is computed from the request's id and the ledger's seq, so a poll, a webhook and a replay give the same one.
+- Cursor: `e<seq>`, the cursor of `approval_status(since=...)`. One the server cannot serve starts at the head with `truncated: true`.
+- Webhook is offered only while `NOTICE_HOSTS` names a host. A host on that list is confirmed by it (SEP-3415, "server-configured
+  allowlist"), so there is no challenge. Another host is answered `Forbidden` (-32024), `http` or a poor secret `InvalidParams`.
+- A subscription belongs to the OAuth client that made it, lasts 5 minutes to 24 hours and is kept in `notices.json` under
+  `subscriptions`, so it outlives a restart. At most 20. Subscribing again extends it; a new secret signs beside the old one for 5
+  minutes. After the end, the client's cursor brings what it missed.
+- Signing an app out ends its subscriptions, with one `terminated` message to the URL. A host taken off `NOTICE_HOSTS` gets nothing more.
+- Delivery uses the notices' worker, order, address checks and six attempts over 7 h 35 min (SEP-3415 recommends 3 to 5 in 10 to 15
+  minutes). A delivery given up on no longer holds the cursor. The body has no top-level `type`, and `webhook-id` is not the `eventId`.
+- `events/subscribe` and `events/unsubscribe` accept a missing `Mcp-Name` header, a wrong one is refused. SEP-3415 asks for a 400 in
+  both cases; Hermes Agent 1.0.8 subscribes through an SDK client that does not send it.
+- The log records `notice.subscribed` and `notice.unsubscribed` with the app and the host. Settings does not list subscriptions.
+- The owner's receivers and their notices are unchanged. Both can run side by side; whoever gets both sees each decision twice.
+
+Rollback: the previous version ignores `subscriptions` and sends nothing for them. If it writes `notices.json`, they are gone and
+the client has to subscribe again.
+
+Tests: `tests/test_event_subscriptions.py`, with the SDK's client making the calls Hermes Agent 1.0.8 makes and a delivery over local
+TLS. Not covered: Hermes Agent itself.
 
 ### Reply arrived
 
