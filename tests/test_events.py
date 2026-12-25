@@ -1,4 +1,5 @@
-"""MCP events (docs/SENDGATE.md, "MCP events"): the Events extension of SEP-3415 with one event type, delivery.failed. Every person,
+"""MCP events (docs/SENDGATE.md, "MCP events"): the Events extension of SEP-3415 and its event type delivery.failed;
+approval.status is in test_event_subscriptions.py. Every person,
 chat and text here is made up. Each test says what it protects, the wrong result it rejects and what a green run does not prove."""
 import asyncio
 import dataclasses
@@ -303,7 +304,8 @@ async def test_a_client_discovers_lists_and_polls_over_http(web, hub, json_mode)
                 ("events/poll", {**poll, "maxEvents": 0}, E.NAME, 400, -32602, None),
                 ("events/poll", {}, None, 400, -32602, None), ("events/list", {"cursor": "x"}, None, 400, -32602, None),
                 ("events/stream", poll, E.NAME, None, -32026, {"feature": "deliveryMode", "value": "push"}),
-                ("events/subscribe", poll, E.NAME, None, -32026, {"feature": "deliveryMode", "value": "webhook"})):
+                ("events/subscribe", {**poll, "delivery": {"mode": "webhook", "url": "https://hooks.example.org/x"}}, E.NAME, None, -32026,
+                 {"feature": "deliveryMode", "value": "webhook"})):
             got_status, got = await ask(method, params, name=name)
             assert got["error"]["code"] == code, (method, params, got)
             assert status is None or got_status == status, (method, params, got_status)

@@ -157,7 +157,8 @@ def register_api(mcp: Any, d: Any, provider: Any, s: Any, audit: Any, *, signed_
               "app.signed_out_all": "App signed out", "settings.changed": "Setting", "accounts.changed": "Accounts",
               "push.added": "Notifications", "push.removed": "Notifications", "server.paused": "Paused", "server.resumed": "Resumed",
               "notice.receiver_added": "Notices", "notice.receiver_changed": "Notices", "notice.receiver_rotated": "Notices",
-              "notice.receiver_removed": "Notices", "notice.resent": "Notices", "standing.removed": "Rule removed",
+              "notice.receiver_removed": "Notices", "notice.resent": "Notices", "notice.subscribed": "Notices",
+              "notice.unsubscribed": "Notices", "standing.removed": "Rule removed",
               "server.restart": "Restarted", "owner_password.changed": "Password", "log.exported": "Log downloaded",
               "log.new_tree": "New log tree", "log.broken": "Log changed", "log.caught_up": "Log tree"}
     warn_tags = ("Changed", "Unclear", "Withdrawn", "Expired", "Not sent")
