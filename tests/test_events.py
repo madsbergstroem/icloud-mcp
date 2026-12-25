@@ -1,6 +1,7 @@
 """MCP events (docs/SENDGATE.md, "MCP events"): the Events extension of SEP-3415 with one event type, delivery.failed. Every person,
 chat and text here is made up. Each test says what it protects, the wrong result it rejects and what a green run does not prove."""
 import asyncio
+import dataclasses
 import itertools
 import json
 import os
@@ -10,19 +11,25 @@ import jsonschema
 import pytest
 
 from icloud_mcp.bridge import BridgeError
+from icloud_mcp.config import Settings
 from icloud_mcp.gate import actions as A
 from icloud_mcp.gate import events as E
 from icloud_mcp.gate import store as S
 from icloud_mcp.gate.events import DeliveryEvents
 from icloud_mcp.gate.external import ExternalApprovals
 from icloud_mcp.imessage import IMessageError
+from icloud_mcp.server import create_server
 
 import test_beeper as beeper
+import test_oauth_flow as oauth
 from test_beeper import gateway  # noqa: F401  (a fixture)
 from test_dashboard import web  # noqa: F401  (a fixture)
 from test_external_approvals import ECHO, PEOPLE, WORDS, FakeExecutor, hub  # noqa: F401  (hub is a fixture)
 from test_imessage_send import release as release_imessage, s, send, svc  # noqa: F401  (s is a fixture)
+from test_oauth_logging import sign_in
 
+EXTENSION = "io.modelcontextprotocol/events"
+NOW = "2026-07-28"
 _count = itertools.count(1)                  # an identical request that still waits would be answered with the first one
 
 
@@ -235,3 +242,100 @@ def test_a_cursor_that_cannot_be_served_is_truncated_and_never_an_error(gate, mo
     box.pending()                                                        # the retention drops the request, and its event with it
     got = events.poll({}, "d0")
     assert got["truncated"] and [e["data"]["id"] for e in got["events"]] == [new]
+
+
+# -- over HTTP, as a client speaks it ----------------------------------------------------------------------------------------
+def rpc(token, method, params=None, *, name=None, version=NOW):
+    params = {**(params or {}), "_meta": {"io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {},
+                                          "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"}}}
+    headers = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": version, "Mcp-Method": method,
+               **({"Authorization": f"Bearer {token}"} if token else {}), **({"Mcp-Name": name} if name else {})}
+    return {"json": {"jsonrpc": "2.0", "id": 7, "method": method, "params": params}, "headers": headers}
+
+
+@pytest.mark.parametrize("json_mode", ["true", "false"])
+async def test_a_client_discovers_lists_and_polls_over_http(web, hub, json_mode):
+    """protects: the wire form of SEP-3415 end to end, behind the sign-in, in both answer modes. fails_when: the extension is not
+    advertised, a result lacks a field, a wrong or missing Mcp-Name passes, an error has another code, or a caller without a token
+    gets an answer. no_claim: Claude Code's own client; the pull request's test steps cover it."""
+    hub.register(ECHO, FakeExecutor(), PEOPLE)
+    app, mcp, *_ = web(MCP_JSON_RESPONSE=json_mode)
+    src = mcp._icloud_dashboard.sources["external"]
+    ex = src.registry.get("test.echo").executor
+
+    def body(r):
+        text = r.text if r.headers["content-type"].startswith("application/json") else \
+            [x[5:] for x in r.text.splitlines() if x.startswith("data:") and x[5:].strip()][-1]
+        return json.loads(text)
+
+    async with oauth.client_for(app) as c:
+        _, token, _ = await sign_in(c)
+
+        async def ask(method, params=None, **kw):
+            r = await c.post("/mcp", **rpc(token, method, params, **kw))
+            return r.status_code, body(r)
+
+        _, got = await ask("server/discover")
+        assert got["result"]["capabilities"]["extensions"][EXTENSION] == {}
+        _, got = await ask("events/list")
+        (kind,) = got["result"]["events"]
+        assert got["result"]["resultType"] == "complete" and "nextCursor" not in got["result"]
+        assert kind["name"] == E.NAME and kind["delivery"] == ["poll"]
+        for schema in (kind["inputSchema"], kind["payloadSchema"]):
+            jsonschema.Draft202012Validator.check_schema(schema)
+
+        _, got = await ask("events/poll", {"name": E.NAME, "arguments": {}, "cursor": None}, name=E.NAME)
+        start = got["result"]
+        assert start["events"] == [] and start["truncated"] is False and start["hasMore"] is False and start["nextPollMs"] == 30000
+        item = attempt(src, ex, "failed")
+        attempt(src, ex, "unclear")
+        _, got = await ask("events/poll", {"name": E.NAME, "cursor": start["cursor"], "maxEvents": 1, "maxAgeMs": 60000}, name=E.NAME)
+        (event,) = got["result"]["events"]
+        assert event["data"] == {"id": item, "action_type": "test.echo", "outcome": "failed", "attempt": 1}
+        assert got["result"]["hasMore"] is True and got["result"]["cursor"] != start["cursor"]
+
+        poll = {"name": E.NAME, "cursor": None}
+        for method, params, name, status, code, data in (
+                ("events/poll", poll, None, 400, -32020, None), ("events/poll", poll, "other", 400, -32020, None),
+                ("events/poll", {"name": "other"}, "other", None, -32023, {"kind": "event"}),
+                ("events/poll", {**poll, "arguments": {"outcomes": ["sent"]}}, E.NAME, 400, -32602, None),
+                ("events/poll", {**poll, "arguments": {"recipient": "x"}}, E.NAME, 400, -32602, None),
+                ("events/poll", {**poll, "maxEvents": 0}, E.NAME, 400, -32602, None),
+                ("events/poll", {}, None, 400, -32602, None), ("events/list", {"cursor": "x"}, None, 400, -32602, None),
+                ("events/stream", poll, E.NAME, None, -32026, {"feature": "deliveryMode", "value": "push"}),
+                ("events/subscribe", poll, E.NAME, None, -32026, {"feature": "deliveryMode", "value": "webhook"})):
+            got_status, got = await ask(method, params, name=name)
+            assert got["error"]["code"] == code, (method, params, got)
+            assert status is None or got_status == status, (method, params, got_status)
+            assert data is None or got["error"]["data"] == data
+        assert (await c.post("/mcp", **rpc(None, "events/poll", poll, name=E.NAME))).status_code == 401
+        old = await c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "events/list"},
+                           headers={"Accept": "application/json, text/event-stream", "Authorization": f"Bearer {token}",
+                                    "MCP-Protocol-Version": "2025-06-18"})
+        assert body(old)["error"]["code"] == -32601                          # the extension is for 2026-07-28 and later
+
+
+async def test_a_paused_server_still_answers_and_a_locked_store_is_an_error_without_details(web, hub, monkeypatch):
+    """protects: like approval_status, events answer while the owner has paused the server, and a store error says nothing of the
+    file. fails_when: a pause stops polls, or the SQLite text reaches the client. no_claim: which other tools a pause stops."""
+    app, mcp, *_ = web()
+    ext = next(e for e in mcp._extensions if e.identifier == EXTENSION)
+    (ext.store.dir / "paused").touch()
+    async with oauth.client_for(app) as c:
+        _, token, _ = await sign_in(c)
+        r = await c.post("/mcp", **rpc(token, "events/poll", {"name": E.NAME}, name=E.NAME))
+        assert r.json()["result"]["events"] == []
+        monkeypatch.setattr(ext.store, "failures_after", lambda *a: (_ for _ in ()).throw(sqlite3.OperationalError("/data/approvals.db locked")))
+        r = await c.post("/mcp", **rpc(token, "events/poll", {"name": E.NAME}, name=E.NAME))
+        assert r.json()["error"]["code"] == -32603 and "approvals.db" not in r.text
+
+
+def test_events_exist_only_beside_approval_status(web, hub, monkeypatch, tmp_path):
+    """protects: no client learns more by events than the owner's choice of tools lets it ask. fails_when: events are offered with
+    approval_status left out by TOOLS, or by a server without a queue. no_claim: what a client does without the extension."""
+    def offered(mcp):
+        return EXTENSION in mcp._lowlevel_server.extensions
+    assert offered(web()[1])
+    assert not offered(web(TOOLS="mail_search_messages")[1])
+    monkeypatch.delenv("TOOLS")
+    assert not offered(create_server(dataclasses.replace(Settings.from_env(), local_mode=True))[0])

@@ -639,6 +639,10 @@ def _finish(mcp: MCPServer, s: Settings) -> None:
     _WRITE_TOOLS.update(t.name for t in mcp._tool_manager.list_tools() if t.annotations is not None and t.annotations.read_only_hint is False)
     tools = {t.name for t in mcp._tool_manager.list_tools()}
     mcp._lowlevel_server.instructions = build_instructions(s, tools)
+    box = getattr(mcp, "_icloud_outboxes", {}).get("external")
+    if box is not None and "approval_status" in tools:      # events say no more than that tool, so they exist only beside it
+        from .gate.events import DeliveryEvents
+        mcp._apply_extension(DeliveryEvents(box))           # the gate is wired after the MCPServer was made
     if s.agent_notes_file:
         @mcp.resource("icloud://agent-notes", name="agent-notes", title="The owner's own rules",
                       description="The owner's rules for agents (AGENT_NOTES_FILE), read fresh on every request.",

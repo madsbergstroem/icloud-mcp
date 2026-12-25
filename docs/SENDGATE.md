@@ -120,7 +120,7 @@ Rules every package keeps:
 | 6 | Mail on the same | connector | 1, 3 | yes (6a, 6b) |
 | 7 | `plugin_api` version 1; Beeper's settings leave the core configuration | gate | 1 | yes (spec) |
 | 8 | Signed checkpoints of the log, export | gate | 3 | yes (spec) |
-| 9 | Notices of decisions: a status ledger (9a), then webhook delivery (9b); MCP events once the SDK has them | gate | 3 | yes (9a, 9b) |
+| 9 | Notices of decisions: a status ledger (9a), then webhook delivery (9b); MCP events, so far `delivery.failed` by poll | gate | 3 | yes (9a, 9b, `delivery.failed`) |
 | 10 | Standing approval: the owner names people a type may reach without waiting, through a request the owner approves | gate | 3, 5b, 6 | yes |
 
 ```
@@ -1405,7 +1405,7 @@ through its normal tools.
 |--------------|-------|
 | Notices of status changes, for every request `approval_status` can answer about | A way in: an outside system queuing a request by webhook (D9-1) |
 | Receivers the owner configures, on a host list | Receivers an agent subscribes itself (MCP events, below) |
-| Delivery by webhook, signed per Standard Webhooks | Poll and push through MCP events, once the Python SDK has them |
+| Delivery by webhook, signed per Standard Webhooks | `approval.status` through MCP events; `delivery.failed` is built (below) |
 | `approval_status(since=...)` reading the same notices | "Reply arrived" for mail and iMessage (below) |
 
 `approval_status` answers about every request on the instance, whoever queued it (`gate/status.py:180-204` filters by nothing).
@@ -1582,6 +1582,34 @@ Once the SDK has events, the server adds the extension with `delivery: ["poll"]`
 an agent subscribes to what `approval_status(since=...)` already gives it. Webhook mode comes after, with one difference from
 package 9: in MCP the client supplies the URL and the secret. The server then accepts only a URL whose host is on `NOTICE_HOSTS`,
 which SEP-3415 counts as one of the four ways to confirm a receiver ("The URL matching a server-configured allowlist").
+
+#### As built: `delivery.failed` by poll
+
+SEP-3415 is final and the extension is in beta (read 2026-12-26). The Python SDK pinned here (2.2.0) has no events, so
+`gate/events.py` serves `events/list` and `events/poll` through the SDK's extension API, for protocol revision 2026-07-28 and later.
+
+- The event: an approved request did not go out (`failed`, it waits for the owner again unless it expired) or may have gone out
+  (`unclear`, never sent again, also after a stop of the server). A Mac or gateway that cannot be reached at the approval counts as
+  failed. A discard, a hold, a list that no longer allows the request and a target the gate's recheck finds changed make no event.
+- It covers every action type, because all of them are carried out in `ExternalApprovals.release`. Telegram has no sender of its
+  own here; it goes through Beeper and reads `beeper.message.send`.
+- `data` is {id, action_type, outcome, attempt}. The network is a parameter of the request, so it is left out: a client cannot tell
+  Telegram from WhatsApp by the event.
+- Subscription arguments: `action_types` and `outcomes`, both optional.
+- Storage: table `delivery_failure` in `approvals.db`, written in the transaction that puts the request back or ends it. The status
+  ledger cannot serve this, because a failed attempt changes no status. `PRAGMA user_version` stays 2 (D9-8). A row goes with its
+  request after `AUDIT_KEEP_DAYS`.
+- Cursor: `d<seq>`, valid across restarts. No cursor starts from now. A cursor that is unknown or lies before what is kept, and a
+  `maxAgeMs` that skips events, answer `truncated: true`.
+- Poll only. Push needs a streamed response, and `MCP_JSON_RESPONSE` is on by default. `events/stream` and `events/subscribe` answer
+  `Unsupported` (-32026).
+- Over HTTP the `Mcp-Name` header must name the event; otherwise the answer is 400 with `HeaderMismatch` (-32020).
+- The extension is offered only while `approval_status` is a tool of the server. Like that tool it answers while the server is
+  paused. Polls are not written to the activity log.
+
+Rollback: the previous version ignores the table and writes no rows, so failures from that time have no event.
+
+Tests: `tests/test_events.py`. Not covered: a real Mac, a real Beeper gateway and Claude Code's own client.
 
 ### Reply arrived
 

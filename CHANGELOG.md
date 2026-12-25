@@ -5,6 +5,12 @@ Update the Mac helper before the server whenever its version changes.
 
 ## Unreleased
 
+- **A client can watch for messages that did not go out (fork).** The server offers the MCP events extension (beta, SEP-3415) with one
+  event, `delivery.failed`: an approved iMessage, Beeper message (Telegram among its networks), mail or other action failed and waits
+  for you again, or it is not certain that it went out. The event carries the request's id, action type, outcome, attempt and time,
+  never a text, name or recipient. Clients poll for it, a poll goes on where the last one stopped even after a restart, and nothing
+  changes for clients without events. There is nothing to set up on the server. It needs MCP protocol 2026-07-28.
+
 - **The activity log is signed, and you can download it (fork).** Each entry now carries its index, and at most once an hour the
   server signs a checkpoint of the whole log: a short note with the log's size and its root hash (C2SP `tlog-checkpoint`, Ed25519).
   Settings › Activity log › Proof shows the public key to copy and keep somewhere else, when the last checkpoint was made, and
