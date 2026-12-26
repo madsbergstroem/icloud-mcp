@@ -44,6 +44,12 @@ the receiver answers.
 The tables are new beside the store's; PRAGMA user_version stays 2, so the previous version starts on the same DATA_DIR and ignores
 them (D9-8).
 
+Subscriptions (MCP events/subscribe, gate/events.py) use the same rows, worker, retries, signing and address checks. The differences:
+a client asks for one, for a host on NOTICE_HOSTS only, and gives the URL and the secret; it lasts at most 24 hours unless the client
+asks again; its body is an event of SEP-3415 (`event_body`) and its webhook-id is its own; a delivery given up on no longer holds the
+cursor back, because the client can read it again from an older one. At most 20 at a time. They are kept in notices.json under
+`subscriptions`, which the previous version ignores. One whose client the owner signed out ends, with a `terminated` note to its URL.
+
 Checkpoints of the activity log (package 8, D8-5) go only to receivers that opted in (`checkpoints`), as notices of type
 `log.checkpoint` that carry the signed checkpoint text and nothing else. They sit in `log_notice`; their delivery rows use the
 negative of its id as seq, so they share retries, signing, the dead state and Resend with the decisions, but no cursor: a
@@ -52,6 +58,7 @@ checkpoint is no status event, and the cursor counts status events only.
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import http.client
@@ -70,7 +77,7 @@ import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
@@ -93,6 +100,11 @@ CLOCK_EVERY = 60                               # the worker reads the store this
 FAILING_LINE = 24 * 3600                       # a receiver failing this long gets a line on the health page
 STATUSES = ("waiting", "sent", "unclear", "discarded", "withdrawn", "expired")
 STATES = ("pending", "delivered", "refused", "dead")
+DECIDED = ("sent", "unclear", "discarded", "expired")   # what a subscription or a poll gets unless it names statuses
+MAX_SUBSCRIPTIONS = 20
+MIN_TTL, MAX_TTL = 300, 24 * 3600              # seconds a subscription lasts before the client has to ask again
+ROTATION_GRACE = 300                           # a client's old secret signs this long beside its new one
+FORBIDDEN = -32024                             # SEP-3415, "Error Handling"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS notice (
@@ -144,6 +156,23 @@ def sign(secret: str, msg_id: str, timestamp: int, body: bytes) -> str:
     return "v1," + base64.b64encode(mac).decode()
 
 
+def check_secret(secret: str) -> str:
+    """A client's own secret, or ValueError: `whsec_` and the base64 of 24 to 64 bytes. The message never repeats it."""
+    try:
+        ok = secret.startswith("whsec_") and 24 <= len(base64.b64decode(secret.removeprefix("whsec_"), validate=True)) <= 64
+    except (binascii.Error, ValueError):
+        ok = False
+    if not ok:
+        raise ValueError("delivery.secret is whsec_ followed by the base64 of 24 to 64 random bytes.")
+    return secret
+
+
+def subscription_id(client: str, url: str, arguments: dict[str, Any]) -> str:
+    """The same for the same app, URL and arguments, also after a restart."""
+    key = json.dumps([client, url, EVENT_TYPE, arguments], sort_keys=True, separators=(",", ":"))
+    return "sub_" + hashlib.sha256(key.encode()).hexdigest()[:32]
+
+
 def new_event_id() -> str:
     return "evt_" + base64.urlsafe_b64encode(secrets.token_bytes(16)).rstrip(b"=").decode()
 
@@ -153,10 +182,29 @@ def _iso_ms(t: float) -> str:
     return datetime.fromtimestamp(float(t), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{int(float(t) * 1000) % 1000:03d}Z"
 
 
+def _said(event: dict[str, Any], kind: str | None, sha256: str | None) -> dict[str, Any]:
+    """What a notice and an event say about a change, by name."""
+    return {"id": event["request_id"], "kind": kind, "action_type": event["action_type"], "status": event["status"],
+            "reason": event["reason"], "edited": bool(event["edited"]), "sha256": sha256}
+
+
+def occurrence(event: dict[str, Any], *, kind: str | None, sha256: str | None) -> dict[str, Any]:
+    """The same change as an event of SEP-3415. eventId is computed, so a poll, a webhook and a replay give the same one."""
+    eid = "evt_" + hashlib.sha256(f"{EVENT_TYPE}:{event['request_id']}:{event['seq']}".encode()).hexdigest()[:32]
+    return {"eventId": eid, "name": EVENT_TYPE, "timestamp": _iso_ms(event["at"]), "data": _said(event, kind, sha256)}
+
+
+def event_body(event: dict[str, Any], *, kind: str | None, sha256: str | None, cursor: int) -> bytes:
+    """What a subscription's URL gets for one status event."""
+    out = json.dumps({**occurrence(event, kind=kind, sha256=sha256), "cursor": f"e{int(cursor)}"}, separators=(",", ":")).encode()
+    if len(out) > MAX_BODY:
+        raise ValueError("event body too large")
+    return out
+
+
 def body(event: dict[str, Any], *, kind: str | None, sha256: str | None, cursor: int) -> bytes:
     """The notice for one status event, built from its fields by name. Raises ValueError above MAX_BODY."""
-    data = {"id": event["request_id"], "kind": kind, "action_type": event["action_type"], "status": event["status"],
-            "reason": event["reason"], "edited": bool(event["edited"]), "sha256": sha256, "cursor": f"e{int(cursor)}"}
+    data = {**_said(event, kind, sha256), "cursor": f"e{int(cursor)}"}
     out = json.dumps({"type": EVENT_TYPE, "timestamp": _iso_ms(event["at"]), "data": data}, separators=(",", ":")).encode()
     if len(out) > MAX_BODY:
         raise ValueError("notice body too large")
@@ -312,6 +360,14 @@ class _Gone(Exception):
     """The receiver went, or has a new URL, while its host resolved: the attempt is abandoned, and it is no failure."""
 
 
+class HostNotAllowed(ValueError):
+    """The URL's host is not on NOTICE_HOSTS."""
+
+
+class TooMany(Exception):
+    """MAX_SUBSCRIPTIONS are there already."""
+
+
 class NeedsConfirm(Exception):
     """A change lets more through than the receiver as it is now, and the owner has not signed in recently."""
 
@@ -326,10 +382,11 @@ class NoticeService:
     def __init__(self, data_dir: str, boxes: list[Any] | None = None, *, hosts: Any = (), private_hosts: Any = (),
                  keep_days: int = 90, kinds: Callable[[str], str | None] | None = None,
                  resolve: Callable[[str, int], list[str]] | None = None, ssl_context: ssl.SSLContext | None = None,
-                 transport: Callable[..., tuple[int, dict[str, str]]] | None = None):
+                 transport: Callable[..., tuple[int, dict[str, str]]] | None = None,
+                 client_known: Callable[[str], bool] | None = None):
         """boxes: the approval stores, read once a minute so an expiry is noticed without other traffic. hosts / private_hosts:
         NOTICE_HOSTS and NOTICE_PRIVATE_HOSTS. kinds(action_type): the kind approval_status names for a request of the external
-        source (D6-8). resolve, ssl_context and transport are for tests (a local receiver with a test certificate)."""
+        source (D6-8). client_known(client_id): whether an app is still signed in; its subscriptions end when not. resolve, ssl_context and transport are for tests (a local receiver with a test certificate)."""
         self.dir = Path(data_dir)
         self.path = self.dir / FILE
         self.boxes = [b for b in (boxes or []) if b is not None]
@@ -337,6 +394,7 @@ class NoticeService:
         self.private_hosts = {h.strip().lower() for h in private_hosts if h and h.strip()}
         self.keep_days = max(1, int(keep_days))
         self.kinds = kinds
+        self.client_known = client_known or (lambda client: True)
         self.resolve = resolve or _resolve
         self.ssl_context = ssl_context or ssl.create_default_context()
         self.transport = transport or https_post
@@ -360,37 +418,46 @@ class NoticeService:
         with _Tx(self._db):                    # the first start of 9b begins at the ledger's head: no backlog
             self._db.execute("INSERT OR IGNORE INTO notice_progress (name, seq) VALUES ('fanout', ?)", (self._head(),))
         self._receivers = self._load()
+        self._subs = self._load("subscriptions", MAX_SUBSCRIPTIONS)
         self._drop_stale()
 
     # -- receivers (notices.json) ----------------------------------------------------------------------------------------------
-    def _load(self) -> list[dict[str, Any]]:
+    def _load(self, what: str = "receivers", most: int = MAX_RECEIVERS) -> list[dict[str, Any]]:
         try:
             data = json.loads(self.path.read_text())
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return []
-        items = data.get("receivers") if isinstance(data, dict) else None
-        return [r for r in (items or []) if isinstance(r, dict) and r.get("id") and r.get("url") and r.get("secrets")][:MAX_RECEIVERS]
+        except (OSError, ValueError) as e:
+            log.warning("notices: %s could not be read (%s); it counts as empty", FILE, type(e).__name__)
+            return []
+        items = data.get(what) if isinstance(data, dict) else None
+        needs = {"id", "url", "secrets", "filter", "generation", "from_seq"} | ({"client", "until"} if what == "subscriptions" else set())
+        good = [r for r in (items or []) if isinstance(r, dict) and needs <= set(r) and r["id"] and r["url"] and r["secrets"]]
+        if len(good) < len(items or []):
+            log.warning("notices: %d incomplete entries of %s in %s are left out", len(items) - len(good), what, FILE)
+        return good[:most]
 
     def _drop_stale(self) -> None:
         """Drop the pending deliveries of receivers that are gone and of generations older than a receiver's own: a new URL or a
         removal writes notices.json first and drops them after, so a stop in between leaves them here, never sent."""
         with self._lock, _Tx(self._db):
-            gens = {r["id"]: int(r["generation"]) for r in self._receivers}
+            gens = {r["id"]: int(r["generation"]) for r in self._targets()}
             for row in self._db.execute("SELECT DISTINCT receiver, generation FROM notice_delivery WHERE state = 'pending'").fetchall():
                 if row["receiver"] not in gens or row["generation"] < gens[row["receiver"]]:
                     self._db.execute("DELETE FROM notice_delivery WHERE receiver = ? AND generation = ? AND state = 'pending'",
                                      (row["receiver"], row["generation"]))
 
-    def _save(self, receivers: list[dict[str, Any]] | None = None) -> None:
-        """Write notices.json; with `receivers`, that list (the caller takes it into memory once it is written)."""
+    def _save(self, receivers: list[dict[str, Any]] | None = None, subs: list[dict[str, Any]] | None = None) -> None:
+        """Write notices.json; with `receivers` or `subs`, that list (the caller takes it into memory once it is written)."""
         receivers = self._receivers if receivers is None else receivers
+        subs = self._subs if subs is None else subs
         with self._file_lock:
             self.dir.mkdir(parents=True, exist_ok=True)
             fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".notices-", suffix=".tmp")
             try:
                 os.chmod(tmp, 0o600)
                 with os.fdopen(fd, "w") as f:
-                    json.dump({"receivers": receivers}, f, indent=1)
+                    json.dump({"receivers": receivers, **({"subscriptions": subs} if subs else {})}, f, indent=1)
                 os.replace(tmp, self.path)
             finally:
                 if os.path.exists(tmp):
@@ -398,6 +465,18 @@ class NoticeService:
 
     def _get(self, rid: str) -> dict[str, Any] | None:
         return next((r for r in self._receivers if r["id"] == rid), None)
+
+    def _target(self, rid: str) -> dict[str, Any] | None:
+        return next((r for r in self._targets() if r["id"] == rid), None)
+
+    def _live(self) -> list[dict[str, Any]]:
+        """The subscriptions that have not run out and whose app is still signed in."""
+        now = time.time()
+        return [s for s in self._subs if s["until"] > now and self.client_known(s["client"])]
+
+    def _targets(self) -> list[dict[str, Any]]:
+        """Everything a status event may go to: the owner's receivers and the live subscriptions."""
+        return self._receivers + self._live()
 
     def check_url(self, url: str) -> str:
         """The URL as stored, or ValueError in the owner's words: https, no user name or password, a host on NOTICE_HOSTS."""
@@ -412,7 +491,7 @@ class NoticeService:
         except ValueError:
             raise ValueError("The address has a port that is not a number.") from None
         if parts.hostname.lower() not in self.hosts:
-            raise ValueError(f"{parts.hostname} is not on Allowed hosts (NOTICE_HOSTS). Add it there, restart, then add the receiver.")
+            raise HostNotAllowed(f"{parts.hostname} is not on Allowed hosts (NOTICE_HOSTS). Add it there, restart, then add the receiver.")
         return url
 
     def _head(self) -> int:
@@ -568,6 +647,120 @@ class NoticeService:
                 out.append(f"Notices to {r['host']} have failed for more than 24 hours ({st['last_error'] or 'no answer'}).")
         return out
 
+    # -- subscriptions (MCP events, gate/events.py) ----------------------------------------------------------------------------
+    def subscribe(self, client: str, url: str, arguments: dict[str, Any], secret: str, *, cursor: str | None = None,
+                  ttl: float | None = None, max_age: float | None = None) -> dict[str, Any]:
+        """A new subscription, or a live one kept alive (then the cursor changes nothing, and another secret replaces the old one).
+        Raises HostNotAllowed, ValueError (the URL, the secret or a filter) or TooMany. ttl and max_age are seconds."""
+        url, key = self.check_url(url), check_secret(secret)
+        filt = clean_filter({**arguments, "statuses": arguments.get("statuses") or list(DECIDED)})
+        sid, now = subscription_id(client, url, arguments), time.time()
+        until = now + (MAX_TTL if ttl is None else min(max(ttl, MIN_TTL), MAX_TTL))
+        with self._lock:
+            live, truncated = self._live(), False
+            old = next((s for s in live if s["id"] == sid), None)
+            if old is not None:
+                kept = [{"secret": s["secret"], "until": now + ROTATION_GRACE} for s in old["secrets"][:1] if s["secret"] != key]
+                sub = {**old, "until": until, "secrets": [{"secret": key, "until": None}] + kept}
+            else:
+                if len(live) >= MAX_SUBSCRIPTIONS:
+                    raise TooMany()
+                start, truncated = self._start(cursor)
+                sub = {"id": sid, "client": client, "url": url, "filter": filt, "generation": 1, "from_seq": start, "created_at": now,
+                       "until": until, "secrets": [{"secret": key, "until": None}], "salt": secrets.token_hex(32)}
+                with _Tx(self._db):            # the rows first: a stop before the file is written leaves them to _drop_stale
+                    self._db.execute("DELETE FROM notice_delivery WHERE receiver = ?", (sid,))
+                    truncated |= self._replay(sub, None if max_age is None else now - max_age)
+            changed = [s for s in live if s["id"] != sid] + [sub]
+            # one that ended just now keeps its place until _end_subscriptions tells its URL
+            changed += [s for s in self._subs if s["id"] != sid and all(s is not x for x in live)]
+            self._save(subs=changed)
+            self._subs = changed
+            out = {"id": sid, "until": until, "cursor": f"e{self.cursor_for(sub, 0)}", "truncated": truncated, "new": old is None,
+                   "status": None if old is None else self._status(sub)}
+        self._ensure_thread()
+        self._wake.set()
+        return out
+
+    def unsubscribe(self, client: str, url: str, arguments: dict[str, Any]) -> bool:
+        """End a subscription now. False when there is none."""
+        sid = subscription_id(client, str(url).strip(), arguments)
+        with self._lock:
+            if not any(s["id"] == sid for s in self._live()):
+                return False
+            self._forget([sid])
+        return True
+
+    def _forget(self, ids: Iterable[str]) -> None:
+        changed = [s for s in self._subs if s["id"] not in ids]
+        self._save(subs=changed)
+        self._subs = changed
+        with _Tx(self._db):
+            for sid in ids:
+                self._db.execute("DELETE FROM notice_delivery WHERE receiver = ?", (sid,))
+
+    def _end_subscriptions(self) -> None:
+        """Drop the subscriptions that ran out, and those whose app was signed out; the latter are told, once."""
+        with self._lock:
+            now = time.time()
+            over = [s for s in self._subs if s["until"] <= now or not self.client_known(s["client"])]
+            if not over:
+                return
+            self._forget([s["id"] for s in over])
+        for s in over:
+            if s["until"] <= now:
+                continue
+            data = json.dumps({"type": "terminated", "error": {"code": FORBIDDEN, "message": "Forbidden",
+                                                               "data": {"reason": "Access revoked"}}}, separators=(",", ":")).encode()
+            try:
+                self._post(s["url"], self._headers(s, "msg_terminated_" + secrets.token_hex(16), data, now), data)
+            except Exception as e:  # noqa: BLE001  -- the subscription is gone either way
+                log.info("notices: %s was not told that its subscription ended (%s)", _host_of(s["url"]), type(e).__name__)
+
+    def _start(self, cursor: str | None) -> tuple[int, bool]:
+        """Where reading starts: (seq, truncated). No cursor is the head. One this server did not give out, or past the head,
+        is the head too, and truncated; one that lies before what is kept starts at what is kept, truncated."""
+        head = self._head()
+        if cursor is None:
+            return head, False
+        seq = int(cursor[1:]) if len(cursor) < 20 and cursor[:1] == "e" and cursor[1:].isascii() and cursor[1:].isdigit() else head + 1
+        if seq > head:
+            return head, True
+        kept = self._db.execute("SELECT COUNT(*) FROM status_event WHERE seq > ? AND seq <= ?", (seq, head)).fetchone()[0]
+        return seq, kept < head - seq          # a seq is given once and none is left out
+
+    def _replay(self, sub: dict[str, Any], floor: float | None) -> bool:
+        """Inside a transaction: the deliveries of the events after the subscription's start that the fan-out has passed already.
+        True when floor left some out."""
+        cut = False
+        for ev in self._db.execute("SELECT * FROM status_event WHERE seq > ? AND seq <= ? ORDER BY seq",
+                                   (sub["from_seq"], self._progress())).fetchall():
+            if floor is not None and ev["at"] < floor:
+                cut = True
+            elif ev["reason"] != "exported" and self._passes(sub, ev):
+                self._enqueue(ev, [sub], time.time())
+        return cut
+
+    def poll(self, arguments: dict[str, Any], cursor: str | None, limit: int, max_age: float | None = None) -> dict[str, Any]:
+        """The status events after a cursor that pass the filter, as events: {events, cursor, truncated, more}."""
+        filt = {"filter": clean_filter({**arguments, "statuses": arguments.get("statuses") or list(DECIDED)})}
+        self.clock()                           # an expiry shows here also when no worker runs
+        floor = None if max_age is None or cursor is None else time.time() - max_age
+        out: list[dict[str, Any]] = []
+        with self._lock, _Tx(self._db):
+            at, truncated = self._start(cursor)
+            head, more = self._head(), False
+            for ev in self._db.execute("SELECT * FROM status_event WHERE seq > ? AND seq <= ? ORDER BY seq", (at, head)).fetchall():
+                if floor is not None and ev["at"] < floor:
+                    truncated = True
+                elif ev["reason"] != "exported" and self._passes(filt, ev):
+                    if len(out) >= limit:
+                        more = True
+                        break
+                    out.append(occurrence(dict(ev), kind=self._kind(ev), sha256=self._sha(ev["request_id"])))
+                at = ev["seq"]
+        return {"events": out, "cursor": f"e{at if more else head}", "truncated": truncated, "more": more}
+
     # -- fan-out ---------------------------------------------------------------------------------------------------------------
     def _kind(self, ev: Any) -> str | None:
         if ev["kind"] == "external" and ev["action_type"] and self.kinds is not None:
@@ -592,29 +785,35 @@ class NoticeService:
         with self._lock, _Tx(self._db):
             done = self._progress()
             events = self._db.execute("SELECT * FROM status_event WHERE seq > ? ORDER BY seq", (done,)).fetchall()
-            now = time.time()
+            now, targets = time.time(), self._targets()
             for ev in events:
                 done = ev["seq"]
                 if ev["reason"] == "exported":     # an export's discard is no decision: the request goes on in the file
                     continue
-                to = [r for r in self._receivers if ev["seq"] > int(r["from_seq"]) and self._passes(r, ev)]
-                if not to:
-                    continue
-                if not self._db.execute("SELECT 1 FROM notice WHERE seq = ?", (ev["seq"],)).fetchone():
-                    sha = self._db.execute("SELECT sha256 FROM request WHERE id = ?", (ev["request_id"],)).fetchone()
-                    self._db.execute("INSERT INTO notice (seq, event_id, request_id, sha256, created_at) VALUES (?,?,?,?,?)",
-                                     (ev["seq"], new_event_id(), ev["request_id"], sha[0] if sha else None, now))
-                for r in to:
-                    made += self._db.execute("INSERT OR IGNORE INTO notice_delivery (seq, receiver, generation, request_id, state, next_at) "
-                                             "VALUES (?,?,?,?, 'pending', ?)", (ev["seq"], r["id"], r["generation"], ev["request_id"], now)).rowcount
+                made += self._enqueue(ev, [r for r in targets if ev["seq"] > int(r["from_seq"]) and self._passes(r, ev)], now)
             self._db.execute("UPDATE notice_progress SET seq = ? WHERE name = 'fanout'", (done,))
-            for r in self._receivers:           # a bounded queue: the oldest beyond MAX_PENDING go dead, and the owner sees it
+            for r in targets:                   # a bounded queue: the oldest beyond MAX_PENDING go dead, and the owner sees it
                 over = self._db.execute("SELECT COUNT(*) FROM notice_delivery WHERE receiver = ? AND state = 'pending'", (r["id"],)).fetchone()[0] - MAX_PENDING
                 if over > 0:
                     self._db.execute("UPDATE notice_delivery SET state = 'dead', ended_at = ?, last_error = 'queue_full' WHERE rowid IN "
                                      "(SELECT rowid FROM notice_delivery WHERE receiver = ? AND state = 'pending' ORDER BY seq LIMIT ?)",
                                      (now, r["id"], over))
         return made
+
+    def _sha(self, request_id: str) -> str | None:
+        got = self._db.execute("SELECT sha256 FROM request WHERE id = ?", (request_id,)).fetchone()
+        return got[0] if got else None
+
+    def _enqueue(self, ev: Any, to: list[dict[str, Any]], now: float) -> int:
+        """Inside a transaction: one delivery of this event per target, and the notice they share. Returns how many are new."""
+        if not to:
+            return 0
+        if not self._db.execute("SELECT 1 FROM notice WHERE seq = ?", (ev["seq"],)).fetchone():
+            self._db.execute("INSERT INTO notice (seq, event_id, request_id, sha256, created_at) VALUES (?,?,?,?,?)",
+                             (ev["seq"], new_event_id(), ev["request_id"], self._sha(ev["request_id"]), now))
+        return sum(self._db.execute("INSERT OR IGNORE INTO notice_delivery (seq, receiver, generation, request_id, state, next_at) "
+                                    "VALUES (?,?,?,?, 'pending', ?)", (ev["seq"], r["id"], r["generation"], ev["request_id"], now)).rowcount
+                   for r in to)
 
     def offer_checkpoint(self, note: str, at: float) -> int:
         """A new checkpoint of the activity log: one delivery per receiver that opted in. Returns how many."""
@@ -639,9 +838,10 @@ class NoticeService:
     # -- delivery --------------------------------------------------------------------------------------------------------------
     def cursor_for(self, r: dict[str, Any], seq: int) -> int:
         """The receiver's watermark while notice `seq` goes to it: below its oldest other pending or dead notice, at most the
-        fan-out's progress."""
-        done = self._progress()
-        held = self._db.execute("SELECT MIN(seq) FROM notice_delivery WHERE receiver = ? AND generation = ? AND state IN ('pending','dead') "
+        fan-out's progress. For a subscription a dead one counts as passed (SEP-3415: "acknowledged or abandoned")."""
+        done = max(self._progress(), int(r["from_seq"])) if "client" in r else self._progress()
+        states = "('pending')" if "client" in r else "('pending','dead')"
+        held = self._db.execute(f"SELECT MIN(seq) FROM notice_delivery WHERE receiver = ? AND generation = ? AND state IN {states} "
                                 "AND seq != ? AND seq > 0", (r["id"], r["generation"], seq)).fetchone()[0]
         return min(done, held - 1) if held is not None else done
 
@@ -682,7 +882,7 @@ class NoticeService:
     def _deliver(self, row: Any) -> str:
         now = time.time()
         with self._lock:
-            r = self._get(row["receiver"])
+            r = self._target(row["receiver"])
             if r is None or int(r["generation"]) != row["generation"]:
                 self._drop_stale()              # a removal or a new URL that stopped before its rows went
                 return "gone"
@@ -705,18 +905,19 @@ class NoticeService:
                                  "next_at = ? WHERE seq = ? AND receiver = ? AND generation = ? AND state = 'pending'",
                                  (attempts, now, now, now + (BACKOFF[attempts] if attempts < len(BACKOFF) else 0), row["seq"],
                                   row["receiver"], row["generation"]))
-            data = bytes(note["body"]) if ev is None else body(dict(ev), kind=self._kind(ev), sha256=note["sha256"],
-                                                               cursor=self.cursor_for(r, row["seq"]))
-            url, keys = r["url"], [s["secret"] for s in r["secrets"] if s.get("until") is None or s["until"] > now]
-        ts = int(now)
-        headers = {"content-type": "application/json", "user-agent": "icloud-mcp-notices", "webhook-id": note["event_id"],
-                   "webhook-timestamp": str(ts), "webhook-signature": " ".join(sign(k, note["event_id"], ts, data) for k in keys),
-                   "x-mcp-subscription-id": r["id"]}
+            say = event_body if "client" in r else body
+            data = bytes(note["body"]) if ev is None else say(dict(ev), kind=self._kind(ev), sha256=note["sha256"],
+                                                              cursor=self.cursor_for(r, row["seq"]))
+            url = r["url"]
+        # a subscription's webhook-id is its own, the same on every attempt, and says nothing of the event (SEP-3415)
+        msg_id = "msg_" + hmac.new(r["salt"].encode(), str(row["seq"]).encode(), hashlib.sha256).hexdigest()[:32] if "client" in r \
+            else note["event_id"]
+        headers = self._headers(r, msg_id, data, now)
         status, error, retry_after = None, None, None
         gen = row["generation"]
 
         def current() -> bool:
-            x = self._get(r["id"])
+            x = self._target(r["id"])
             return x is not None and int(x["generation"]) == gen
         try:
             status, answer = self._post(url, headers, data, current)
@@ -743,6 +944,13 @@ class NoticeService:
             error = "redirect" if 300 <= status < 400 else None
         self._failed(row, attempts, time.time(), status, error, retry_after)
         return "pending" if attempts < len(BACKOFF) else "dead"
+
+    @staticmethod
+    def _headers(r: dict[str, Any], msg_id: str, data: bytes, now: float) -> dict[str, str]:
+        keys = [s["secret"] for s in r["secrets"] if s.get("until") is None or s["until"] > now]
+        return {"content-type": "application/json", "user-agent": "icloud-mcp-notices", "webhook-id": msg_id,
+                "webhook-timestamp": str(int(now)), "webhook-signature": " ".join(sign(k, msg_id, int(now), data) for k in keys),
+                "x-mcp-subscription-id": r["id"]}
 
     def _lookup(self, host: str, port: int) -> list[str]:
         """Resolve in a helper thread, waiting at most TIMEOUT: a lookup that hangs ends the attempt (resolve_timeout) and leaves
@@ -813,6 +1021,7 @@ class NoticeService:
     def run_once(self) -> dict[str, int]:
         """One round of the worker: the clock, the fan-out, every delivery that is due, the retention. Returns counts by result."""
         self.clock()
+        self._end_subscriptions()
         self.fan_out()
         began = time.time()
         counts: dict[str, int] = {}
@@ -850,7 +1059,7 @@ class NoticeService:
 
     def _ensure_thread(self) -> None:
         with self._thread_lock:                # two callers at once start one worker
-            if not self.autostart or not self._receivers or (self._thread is not None and self._thread.is_alive()):
+            if not self.autostart or not (self._receivers or self._subs) or (self._thread is not None and self._thread.is_alive()):
                 return
             self.fan_out()                     # the first run records where the fan-out starts
             self._thread = threading.Thread(target=self._loop, name="icloud-notices", daemon=True)

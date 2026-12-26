@@ -709,10 +709,10 @@ class ExternalApprovals(ApprovalSource):
                 self._record(self.box.finish, claimed.id, "discarded", code)
                 raise A.Rechecked(code, str(e)) from None
             except A.ExternalError as e:                           # the type says why it could not look, in words for the owner;
-                self.box.restore(claimed)                          # the page in front of the owner says it still waits
+                self.box.restore(claimed, True)                    # the page in front of the owner says it still waits
                 raise A.ExternalError(str(e)) from None
             except Exception as e:  # noqa: BLE001  -- nothing has been carried out: the owner can try again
-                self.box.restore(claimed)
+                self.box.restore(claimed, True)
                 log.warning("The recheck of %s raised %s; the request waits again", type_id, type(e).__name__)
                 raise A.ExternalError("Not carried out: the service could not be asked about the target. Try again in a moment.") from None
             if isinstance(reason, Mapping) and hasattr(self.box, "revise"):   # the service's new values: a new version waits
@@ -742,7 +742,7 @@ class ExternalApprovals(ApprovalSource):
             result = A.Result("unclear", _UNCLEAR)
         line = _line(result.line)
         if result.status == "failed":
-            self._record(self.box.restore, claimed)               # the other side never got it: safe to keep for a retry
+            self._record(self.box.restore, claimed, True)               # the other side never got it: safe to keep for a retry
             raise A.ExternalError(line or "Not carried out, still waiting.")
         if result.status == "unclear":
             self._record(self.box.finish, claimed.id, "unclear")
