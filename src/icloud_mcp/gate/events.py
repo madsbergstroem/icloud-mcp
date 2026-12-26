@@ -2,7 +2,7 @@
 
 The protocol is the Events extension, SEP-3415 (`io.modelcontextprotocol/events`, beta, protocol revision 2026-07-28 and later):
 https://github.com/modelcontextprotocol/experimental-ext-triggers-events/blob/main/specification/beta/events/events.mdx. No release
-of the Python SDK has it (python-sdk #3822 is open), so this module serves its methods through the SDK's extension API.
+of the Python SDK has it (python-sdk #3822 is open), so this module serves its methods itself, on the SDK's low-level server.
 
 Two event types:
 
@@ -39,7 +39,7 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.extension import Extension, MethodBinding
 from mcp.shared.exceptions import MCPError
 from mcp.shared.inbound import MCP_NAME_HEADER, decode_header_value
-from mcp_types import HEADER_MISMATCH, INTERNAL_ERROR, INVALID_PARAMS, PaginatedRequestParams, RequestParams
+from mcp_types import HEADER_MISMATCH, INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND, PaginatedRequestParams, RequestParams
 from pydantic import BaseModel, Field, StrictInt
 
 from .notices import DECIDED, EVENT_TYPE as STATUS, FORBIDDEN, MAX_SUBSCRIPTIONS, STATUSES, HostNotAllowed, NoticeService, TooMany, _host_of, _iso_ms
@@ -153,6 +153,15 @@ def _check(ctx: Any, params: EventParams, header_optional: bool = False) -> dict
     return arguments
 
 
+def _gated(handler: Any) -> Any:
+    """The handler for clients that speak a revision in VERSIONS; for any other the method does not exist."""
+    async def call(ctx: Any, params: Any) -> Any:
+        if ctx.protocol_version not in VERSIONS:
+            raise MCPError(METHOD_NOT_FOUND, "Method not found", ctx.method)
+        return await handler(ctx, params)
+    return call
+
+
 def _client() -> str | None:
     """The app behind this request, by the token the SDK verified."""
     token = get_access_token()
@@ -183,6 +192,13 @@ class DeliveryEvents(Extension):
                 MethodBinding("events/stream", EventParams, self._stream, VERSIONS),
                 MethodBinding("events/subscribe", SubscribeParams, self._subscribe, VERSIONS),
                 MethodBinding("events/unsubscribe", UnsubscribeParams, self._unsubscribe, VERSIONS)]
+
+    def attach(self, server: Any) -> None:
+        """Serve the methods on a low-level server that is already built, and say so in its capabilities. MCPServer takes
+        extensions only when it is made, which is before the gate exists, and how it applies them differs between SDK versions."""
+        for m in self.methods():
+            server.add_request_handler(m.method, m.params_type, _gated(m.handler))
+        server.extensions[self.identifier] = self.settings()
 
     def _webhooks(self) -> bool:
         return self.notices is not None and bool(self.notices.hosts)
