@@ -299,10 +299,10 @@ async def test_a_client_discovers_lists_and_polls_over_http(web, hub, json_mode)
         for method, params, name, status, code, data in (
                 ("events/poll", poll, None, 400, -32020, None), ("events/poll", poll, "other", 400, -32020, None),
                 ("events/poll", {"name": "other"}, "other", None, -32023, {"kind": "event"}),
-                ("events/poll", {**poll, "arguments": {"outcomes": ["sent"]}}, E.NAME, 400, -32602, None),
-                ("events/poll", {**poll, "arguments": {"recipient": "x"}}, E.NAME, 400, -32602, None),
-                ("events/poll", {**poll, "maxEvents": 0}, E.NAME, 400, -32602, None),
-                ("events/poll", {}, None, 400, -32602, None), ("events/list", {"cursor": "x"}, None, 400, -32602, None),
+                ("events/poll", {**poll, "arguments": {"outcomes": ["sent"]}}, E.NAME, None, -32602, None),
+                ("events/poll", {**poll, "arguments": {"recipient": "x"}}, E.NAME, None, -32602, None),
+                ("events/poll", {**poll, "maxEvents": 0}, E.NAME, None, -32602, None),
+                ("events/poll", {}, None, None, -32602, None), ("events/list", {"cursor": "x"}, None, None, -32602, None),
                 ("events/stream", poll, E.NAME, None, -32026, {"feature": "deliveryMode", "value": "push"}),
                 ("events/subscribe", {**poll, "delivery": {"mode": "webhook", "url": "https://hooks.example.org/x"}}, E.NAME, None, -32026,
                  {"feature": "deliveryMode", "value": "webhook"})):
@@ -321,7 +321,7 @@ async def test_a_paused_server_still_answers_and_a_locked_store_is_an_error_with
     """protects: like approval_status, events answer while the owner has paused the server, and a store error says nothing of the
     file. fails_when: a pause stops polls, or the SQLite text reaches the client. no_claim: which other tools a pause stops."""
     app, mcp, *_ = web()
-    ext = next(e for e in mcp._extensions if e.identifier == EXTENSION)
+    ext = mcp._icloud_events
     (ext.store.dir / "paused").touch()
     async with oauth.client_for(app) as c:
         _, token, _ = await sign_in(c)

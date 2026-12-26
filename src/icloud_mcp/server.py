@@ -697,7 +697,8 @@ def _finish(mcp: MCPServer, s: Settings) -> None:
     if box is not None and "approval_status" in tools:      # events say no more than that tool, so they exist only beside it
         from .gate.events import DeliveryEvents
         notices = getattr(getattr(mcp, "_icloud_dashboard", None), "notices", None)
-        mcp._apply_extension(DeliveryEvents(box, notices, _audit_subscription))           # the gate is wired after the MCPServer was made
+        mcp._icloud_events = DeliveryEvents(box, notices, _audit_subscription)
+        mcp._icloud_events.attach(mcp._lowlevel_server)     # the gate is wired after the MCPServer was made
     if s.agent_notes_file:
         @mcp.resource("icloud://agent-notes", name="agent-notes", title="The owner's own rules",
                       description="The owner's rules for agents (AGENT_NOTES_FILE), read fresh on every request.",

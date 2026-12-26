@@ -1586,7 +1586,7 @@ which SEP-3415 counts as one of the four ways to confirm a receiver ("The URL ma
 #### As built: `delivery.failed` by poll
 
 SEP-3415 is final and the extension is in beta (read 2026-12-26). The Python SDK pinned here (2.2.0) has no events, so
-`gate/events.py` serves the methods through the SDK's extension API, for protocol revision 2026-07-28 and later.
+`gate/events.py` serves the methods on the SDK's low-level server, for protocol revision 2026-07-28 and later.
 
 - The event: an approved request did not go out (`failed`, it waits for the owner again unless it expired) or may have gone out
   (`unclear`, never sent again, also after a stop of the server). A Mac or gateway that cannot be reached at the approval counts as
@@ -1614,7 +1614,7 @@ Tests: `tests/test_events.py`. Not covered: a real Mac, a real Beeper gateway an
 #### As built: `approval.status` by poll and webhook
 
 Make-vs-Buy: no release of the Python SDK has events (2.4.1 is the latest, #3822 is open and keeps its subscriptions in memory), so
-the methods are served through the SDK's extension API and the delivery is the one in `gate/notices.py`.
+the methods are served on the SDK's low-level server and the delivery is the one in `gate/notices.py`.
 
 - The event is a row of the status ledger. `data` is {id, kind, action_type, status, reason, edited, sha256}, what a notice says, and
   the cursor is beside it, where SEP-3415 has it.
@@ -1639,7 +1639,8 @@ Rollback: the previous version ignores `subscriptions` and sends nothing for the
 the client has to subscribe again.
 
 Tests: `tests/test_event_subscriptions.py`, with the SDK's client making the calls Hermes Agent 1.0.8 makes and a delivery over local
-TLS. Not covered: Hermes Agent itself.
+TLS. On 2026-12-26 the client and webhook modules of Hermes Agent 1.0.8 were also run against this server by hand (its file and
+configuration helpers replaced). Not covered: a running Hermes gateway.
 
 ### Reply arrived
 
