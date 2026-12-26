@@ -17,12 +17,13 @@ from pydantic import TypeAdapter
 
 from icloud_mcp.gate import events as E
 from icloud_mcp.gate import notices as N
+from icloud_mcp.gate import store as S
 
 import test_oauth_flow as oauth
 from test_dashboard import web  # noqa: F401  (a fixture)
 from test_events import rpc
 from test_external_approvals import hub  # noqa: F401  (a fixture)
-from test_notices import HOST, PUBLIC_IP, URL, HttpsReceiver, Receiver, add, every_row_of_the_status_table, kinds, reopen, rows, setup, verify
+from test_notices import HOST, PUBLIC_IP, URL, HttpsReceiver, Receiver, add, every_row_of_the_status_table, kinds, release, reopen, rows, setup, verify
 from test_oauth_logging import sign_in
 
 APP = "app-one"
@@ -332,3 +333,70 @@ async def test_the_sdks_client_subscribes_the_way_hermes_agent_does(web, hub, tm
                 assert e.value.code == -32023
     finally:
         rx.close()
+
+
+# -- a database that was lost or is older than what was given out ------------------------------------------------------------------
+def fail(st, text):
+    q = add(st, text=text)
+    st.claim(q.id, "executing")
+    st.restore(q, True)
+
+
+@pytest.mark.parametrize("copy", [False, True], ids=["lost", "older-copy"])
+def test_after_the_database_was_lost_or_restored_nothing_is_skipped_silently(tmp_path, monkeypatch, copy):
+    """protects: numbers are given out once, whatever happens to approvals.db alone. fails_when: a cursor from before finds the
+    new events passed already and does not say so, or a receiver or subscription waits for numbers that come again. no_claim: a
+    copy of the whole DATA_DIR, which brings an old approvals.lock with it (docs/SENDGATE.md)."""
+    _, st, svc, rx = setup(tmp_path, monkeypatch)
+    end(st), fail(st, "one")
+    db = tmp_path / "approvals.db"
+    st._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    older = db.read_bytes()
+    for n in range(3):
+        end(st, text=f"later {n}"), fail(st, f"again {n}")
+    svc.add(URL + "/owner")
+    svc.subscribe(APP, URL + "/app", {}, secret())
+    status, failed = svc.poll({}, None, 10)["cursor"], E.DeliveryEvents(st).poll({})["cursor"]
+    st._db.close(), svc._db.close()
+    release(tmp_path)
+    for f in tmp_path.glob("approvals.db*"):
+        f.unlink()
+    if copy:
+        db.touch(0o600)
+        db.write_bytes(older)
+    st = S.Store(str(tmp_path), "external", 3600, 50)
+    svc = N.NoticeService(str(tmp_path), [st], hosts={HOST}, resolve=lambda h, p: [PUBLIC_IP], transport=rx)
+    for n in range(6):                                                          # enough to pass the old numbers again
+        end(st, text=f"new {n}"), fail(st, f"new failure {n}")
+    got, lost = svc.poll({}, status, 50), E.DeliveryEvents(st).poll({}, failed)
+    assert got["truncated"] and len(got["events"]) == 6 and lost["truncated"] and len(lost["events"]) == 6
+    svc.run_once()
+    sent = [c["path"] for c, b in zip(rx.calls, rx.bodies()) if b["data"].get("status") == "sent"]
+    assert sent.count("/sendgate/owner") == sent.count("/sendgate/app") == 6
+    st._db.close()
+    release(tmp_path)
+    again = S.Store(str(tmp_path), "external", 3600, 50)                         # an ordinary restart is no gap
+    assert not E.DeliveryEvents(again).poll({}, lost["cursor"])["truncated"] and not svc.poll({}, got["cursor"], 10)["truncated"]
+
+
+@pytest.mark.parametrize("missing", ["until", "generation", "client", "filter", "from_seq"])
+def test_an_incomplete_subscription_in_the_file_is_left_out(tmp_path, monkeypatch, caplog, missing):
+    """protects: one damaged entry stops neither the start nor the other receivers. fails_when: the service does not start, or
+    nothing is delivered any more. no_claim: a wrong value in a complete entry."""
+    _, st, svc, rx = setup(tmp_path, monkeypatch)
+    svc.subscribe(APP, URL + "/app", {}, secret())
+    svc.add(URL + "/owner")
+    data = json.loads((tmp_path / "notices.json").read_text())
+    del data["subscriptions"][0][missing]
+    (tmp_path / "notices.json").write_text(json.dumps(data))
+    svc = N.NoticeService(str(tmp_path), [st], hosts={HOST}, resolve=lambda h, p: [PUBLIC_IP], transport=rx)
+    end(st)
+    svc.run_once()
+    assert {c["path"] for c in rx.calls} == {"/sendgate/owner"} and "incomplete" in caplog.text
+
+
+def test_a_notices_file_that_cannot_be_read_is_logged(tmp_path, monkeypatch, caplog):
+    """protects: receivers do not vanish without a word. fails_when: the log says nothing. no_claim: that they come back."""
+    _, st, _, _ = setup(tmp_path, monkeypatch)
+    (tmp_path / "notices.json").write_text("{x")
+    assert N.NoticeService(str(tmp_path), [st], hosts={HOST}).receivers() == [] and "could not be read" in caplog.text

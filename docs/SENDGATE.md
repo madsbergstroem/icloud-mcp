@@ -1599,6 +1599,9 @@ SEP-3415 is final and the extension is in beta (read 2026-12-26). The Python SDK
 - Storage: table `delivery_failure` in `approvals.db`, written in the transaction that puts the request back or ends it. The status
   ledger cannot serve this, because a failed attempt changes no status. `PRAGMA user_version` stays 2 (D9-8). A row goes with its
   request after `AUDIT_KEEP_DAYS`.
+- If `approvals.db` is lost or replaced by an older copy, numbering goes on after the last number given out (kept in
+  `approvals.lock`), so old cursors answer `truncated: true` and webhooks go on. After a copy of the whole `DATA_DIR` is restored
+  the numbers come again: poll once without a cursor then, because an old one can skip events without saying so.
 - Cursor: `d<seq>`, valid across restarts. No cursor starts from now. A cursor that is unknown or lies before what is kept, and a
   `maxAgeMs` that skips events, answer `truncated: true`.
 - Poll only. Push needs a streamed response, and `MCP_JSON_RESPONSE` is on by default. `events/stream`, and `events/subscribe` for this

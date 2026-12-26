@@ -425,10 +425,17 @@ class NoticeService:
     def _load(self, what: str = "receivers", most: int = MAX_RECEIVERS) -> list[dict[str, Any]]:
         try:
             data = json.loads(self.path.read_text())
-        except (OSError, ValueError):
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError) as e:
+            log.warning("notices: %s could not be read (%s); it counts as empty", FILE, type(e).__name__)
             return []
         items = data.get(what) if isinstance(data, dict) else None
-        return [r for r in (items or []) if isinstance(r, dict) and r.get("id") and r.get("url") and r.get("secrets")][:most]
+        needs = {"id", "url", "secrets", "filter", "generation", "from_seq"} | ({"client", "until"} if what == "subscriptions" else set())
+        good = [r for r in (items or []) if isinstance(r, dict) and needs <= set(r) and r["id"] and r["url"] and r["secrets"]]
+        if len(good) < len(items or []):
+            log.warning("notices: %d incomplete entries of %s in %s are left out", len(items) - len(good), what, FILE)
+        return good[:most]
 
     def _drop_stale(self) -> None:
         """Drop the pending deliveries of receivers that are gone and of generations older than a receiver's own: a new URL or a

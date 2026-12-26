@@ -57,6 +57,10 @@ What else holds:
   could not be asked about the target first) or may have (unclear, also after a crash) is a row of `delivery_failure` (seq, event id, request, action type, outcome, attempt, time), written in the
   transaction that puts the request back or ends it. A failed attempt changes no status, so the ledger above does not show it.
   Metadata only, as there. A row goes when its request's row does. The table is new too, and a version without it writes none.
+- A lost or restored database: approvals.lock also holds the last number given out in each of these two tables. When the first
+  open finds the database behind it, numbering goes on after that one, so no number comes twice: receivers go on getting events,
+  and a client's older cursor reads as one with a gap. A copy of the whole DATA_DIR brings an old approvals.lock with it, so there
+  the numbers do come again.
 - The database and its WAL files are mode 600; a database file others can read stops the start, and so does one written by a
   newer version (PRAGMA user_version).
 - On first start the source's JSON queue file is read into the table and renamed `<name>.migrated`, row by row: an id already
@@ -87,6 +91,7 @@ from .outbox import OutboxFull, QueuedMessage
 log = logging.getLogger(__name__)
 
 DB_FILE, LOCK_FILE = "approvals.db", "approvals.lock"
+LEDGERS = ("status_event", "delivery_failure")
 VERSION = 2                                  # PRAGMA user_version this code writes and reads (2: the version table)
 AUTHORS = ("assistant", "owner", "service")
 STATES = ("waiting", "executing", "sent", "unclear", "discarded", "withdrawn", "expired")
@@ -246,6 +251,7 @@ class Store:
         first = _hold_lock(self.dir)
         self._db = self._open()
         if first:
+            self._go_on_numbering()
             self._reconcile()                # before the recovery, which writes its own events
             self._recover()
         if legacy:
@@ -327,6 +333,31 @@ class Store:
         self._db.execute("INSERT INTO status_event (request_id, kind, action_type, status, reason, edited, at, reconciled) "
                          "VALUES (?,?,?,?,?,?,?,?)", (item_id, r["source"], r["action_type"] if self.report_type else None, status, reason,
                                                       int(bool(edited)), time.time() if at is None else at, int(reconciled)))
+        self._note_heads()
+
+    def _head_of(self, table: str) -> int:
+        r = self._db.execute("SELECT seq FROM sqlite_sequence WHERE name = ?", (table,)).fetchone()
+        return int(r[0]) if r is not None else 0
+
+    def _note_heads(self) -> None:
+        """Write the last number of both ledgers to the lock file, at a fixed width. Called before the commit, so the file is never
+        behind what was given out. A failure is logged: it must not stop a decision."""
+        try:
+            os.pwrite(_locks[str(self.dir.resolve())], b"%020d %020d\n" % tuple(map(self._head_of, LEDGERS)), 0)
+        except (KeyError, OSError) as e:
+            log.warning("approval store: %s could not be written (%s)", LOCK_FILE, type(e).__name__)
+
+    def _go_on_numbering(self) -> None:
+        """See "A lost or restored database" above."""
+        got = (self.dir / LOCK_FILE).read_bytes().split()
+        given = [int(x) for x in got] if len(got) == 2 and all(x.isdigit() and len(x) == 20 for x in got) else [0, 0]
+        with self._lock, self._tx():
+            for table, last in zip(LEDGERS, given):
+                if last > self._head_of(table):
+                    log.warning("approval store: %s is older than what was given out from it; %s goes on after %d", DB_FILE, table, last)
+                    self._db.execute("DELETE FROM sqlite_sequence WHERE name = ?", (table,))
+                    self._db.execute("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", (table, last + 1))
+            self._note_heads()
 
     def _reconcile(self) -> None:
         """A version without the ledger (before 9a, or one a rollback went back to) changed states and wrote no events: give each
@@ -377,6 +408,7 @@ class Store:
         self._db.execute("INSERT INTO delivery_failure (event_id, request_id, action_type, outcome, attempt, at) VALUES (?,?,?,?,?,?)",
                          (f"evt_{uuid.uuid4().hex}", item_id, r["action_type"] if self.report_type else None, outcome,
                           max(1, r["attempts"]), time.time()))
+        self._note_heads()
 
     def failures_after(self, seq: int | None, limit: int, action_types: Any = (), outcomes: Any = (),
                        not_before: float | None = None) -> tuple[list[dict[str, Any]], int, bool, bool]:
