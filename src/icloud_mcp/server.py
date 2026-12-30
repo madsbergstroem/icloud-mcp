@@ -4167,8 +4167,6 @@ def main_local(s: Settings) -> None:
     import dataclasses
 
     changes: dict[str, Any] = {"local_mode": True}
-    if "DATA_DIR" not in os.environ:
-        changes["data_dir"] = str(Path.home() / ".icloud-mcp")
     if "BRIDGE_HOST" not in os.environ:
         changes["bridge_host"] = "127.0.0.1"         # helper and server share this computer
     s = dataclasses.replace(s, **changes)
@@ -4226,6 +4224,10 @@ def main(argv: list[str] | None = None) -> None:
     if args.store_password:
         store_password()
         return
+    if args.local and not os.environ.get("DATA_DIR", "").strip():
+        # Before the settings are read: settings.json and overrides.json in the data folder win over the environment, and the
+        # default ./data is whatever folder the client started this in, such as a cloned repository.
+        os.environ["DATA_DIR"] = str(Path.home() / ".icloud-mcp")
     s = Settings.from_env()
     if args.local:
         main_local(s)
