@@ -668,6 +668,8 @@ Everything is an environment variable. [`.env.example`](https://github.com/epine
 | `AUDIT_LOG`, `AUDIT_KEEP_DAYS` | true, 90 | The activity log in `DATA_DIR/audit.jsonl` and how many days it keeps |
 | `NOTICE_HOSTS`, `NOTICE_PRIVATE_HOSTS` | empty (none) | Hosts a receiver of signed notices of decisions may use (fork; receivers are added under Settings, Notices), and those of them that may resolve to a private address. Empty means no notice leaves the server |
 | `DASHBOARD_SETTINGS` | edit | `view` = settings are shown on the dashboard but not changed there; `off` = `DATA_DIR/settings.json` is ignored |
+| `APPROVAL_LOCKED` | false | `true` = the server refuses to start unless mail approval is on and the dashboard cannot turn it off (`DASHBOARD_SETTINGS` must be `view` or `off`) |
+| `CLIENT_IP_HEADER` | auto | Which header names the caller for the sign-in lockout: `auto` (Cloudflare Tunnel or one reverse proxy), `cf-connecting-ip`, `x-forwarded-for`, `x-forwarded-for:2` (two proxies in a row) or `none` |
 | `OAUTH_ALLOWED_REDIRECT_HOSTS` | `claude.ai,claude.com,chatgpt.com,chat.openai.com,localhost,127.0.0.1` | Where sign-in may return a client: Claude, ChatGPT, and local clients such as Codex. Every sign-in still needs the owner password |
 | `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL` | 3600, 30 days | Token lifetimes (refresh tokens rotate) |
 | `REFRESH_TOKEN_GRACE_SECONDS` | 60 | A refresh token sent again this soon after rotating returns the same new pair instead of signing the app out (memory only; 0 = off, at most 300) |
