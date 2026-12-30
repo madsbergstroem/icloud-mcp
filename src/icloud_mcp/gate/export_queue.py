@@ -83,6 +83,8 @@ def mail_message(p: dict[str, Any], blob: Any) -> bytes:
             raise ValueError(f"The attachment {part.get_filename() or ''} is missing from the approval store.".replace("  ", " "))
         del part[BLOB_HEADER]
         if part.get_content_type() == "message/rfc822":
+            if str(part.get("Content-Transfer-Encoding") or "").strip().lower() in ("base64", "quoted-printable"):
+                del part["Content-Transfer-Encoding"]       # the mail goes out as it is; under that label nobody could read it
             part.set_payload([email.message_from_bytes(data, policy=policy.default)])
         else:
             del part["Content-Transfer-Encoding"]

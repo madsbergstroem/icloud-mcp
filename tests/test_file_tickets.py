@@ -1,5 +1,6 @@
 """Files a waiting mail asks for: the agent gives only a name, the mail waits, and the owner (the item in the dashboard app) or an upload
 (PUT /files/<token>) adds the file. Nothing goes out while a file is missing, also with owner approval switched off."""
+import base64
 import email
 import json
 from email import policy
@@ -330,3 +331,25 @@ def test_a_mail_that_cannot_be_put_together_counts_as_not_sent(web, monkeypatch)
     monkeypatch.setattr(svc, "message_of", lambda p: (_ for _ in ()).throw(AttributeError("policy")))
     got = svc.deliver({"to": "anna@example.org"})
     assert got.status == "failed" and got.line.startswith("Not sent") and sent == []
+
+
+async def test_a_mail_too_broken_to_write_again_is_added_as_a_plain_file(web):
+    app, mcp, _, _ = web()
+    data = b"Date:\x0bx\r\nSubject: inner\r\n\r\ntext\r\n"
+    async with client(app) as c:
+        assert (await c.put(f"/files/{token_of(ask(mcp))}", content=data, headers={"content-type": "message/rfc822"})).status_code == 200
+    q = waiting_mail(mcp)[0]
+    src = mcp._icloud_dashboard.sources["external"]
+    assert src.files_of(q)["files"][0]["content_type"] == "application/octet-stream" and src.file_content(q, 0)[0] == data
+
+
+def test_an_attached_mail_kept_under_a_base64_label_goes_out_readable(web):
+    """A draft another app wrote, or a file an earlier version stored, may label an attached mail base64."""
+    _, mcp, _, _ = web()
+    svc = mail_of(mcp)
+    raw = (b"From: me@icloud.com\r\nTo: anna@example.org\r\nSubject: s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n"
+           b"--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b\r\nContent-Type: message/rfc822\r\nContent-Transfer-Encoding: base64\r\n"
+           b"Content-Disposition: attachment; filename=\"a.eml\"\r\n\r\n" + base64.encodebytes(b"Subject: inner\r\n\r\ninner text\r\n") + b"--b--\r\n")
+    out = svc.message_of(svc.params_of(email.message_from_bytes(raw, policy=policy.default), None))
+    att, = out.iter_attachments()
+    assert "base64" not in str(att.get("Content-Transfer-Encoding") or "") and b"inner text" in out.as_bytes()

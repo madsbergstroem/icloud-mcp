@@ -2990,11 +2990,17 @@ class MailFiles:
                 ctype = mimetypes.guess_type(name)[0] or ""
                 if not _FILE_TYPE.fullmatch(ctype):              # as in _attach: a file is never a container
                     ctype = "application/octet-stream"
+            inner = email.message_from_bytes(data, policy=policy.default) if ctype == "message/rfc822" else None
+            try:
+                if inner is not None:
+                    inner.as_bytes(policy=policy.SMTP)
+            except Exception:  # noqa: BLE001                    # a mail too broken to be written again goes out as a plain file
+                inner, ctype = None, "application/octet-stream"
             maintype, _, subtype = ctype.partition("/")
             part.clear_content()
             del part[PENDING_HEADER], part[ADDED_HEADER], part[BLOB_HEADER]
-            if ctype == "message/rfc822":                        # as in add_file: a mail is attached as the mail it is
-                part.set_content(email.message_from_bytes(data, policy=policy.default), disposition="attachment", filename=name)
+            if inner is not None:                                # as in add_file: a mail is attached as the mail it is
+                part.set_content(inner, disposition="attachment", filename=name)
             else:
                 part.set_content(data, maintype=maintype, subtype=subtype, disposition="attachment", filename=name)
             part[ADDED_HEADER] = asked
