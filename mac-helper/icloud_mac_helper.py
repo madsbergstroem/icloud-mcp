@@ -452,6 +452,29 @@ def _note_create(args, timeout):
     return False, None, "the note's checklists could not be made (%s), so the note was removed again. Nothing was created." % berr
 
 
+def _brief(error):
+    """An underlying error for use inside a longer message: the server keeps 500 characters of the whole, some errors quote note
+    text, and their "Nothing was changed" is about their own step."""
+    text = " ".join(str(error or "unknown").replace("Nothing was changed.", "").split())
+    return text if len(text) <= 100 else text[:100] + "..."
+
+
+def _undo_note(args, old_items, reason, timeout):
+    """Put the note back from the backup its update took, then its old checklist items. Returns the failure to report, which
+    starts with the state the note is in now."""
+    ok, _, error = run_one("note_checklist_restore", {"id": args["id"], "title": args["title"]}, timeout)
+    if not ok:
+        return False, None, ("The note HAS changed and its old text could not be put back: check it in Notes. The old text is in "
+                             "~/Library/Application Support/icloud-mac-helper/note-backups. Why it was to be undone: %s. "
+                             "Why that failed: %s" % (_brief(reason), _brief(error)))
+    if old_items:
+        ok, _, error = _run_notes_bridge("note_checklist_apply", {"id": args["id"], "items": old_items}, timeout)
+        if not ok:
+            return False, None, ("The note's text was put back, but its checklist items could not be. Read the note again before "
+                                 "editing it. Why it was undone: %s. Why the items failed: %s" % (_brief(reason), _brief(error)))
+    return False, None, "%s, so the change was undone. Nothing was changed." % reason
+
+
 def _note_update(args, timeout):
     """The update script decides; the bridge work comes back in its result and is carried out here:
     bridge_set flips items on an otherwise untouched note, bridge_apply puts a rewrite's items
@@ -489,14 +512,7 @@ def _note_update(args, timeout):
             return None
 
         def undo(reason):
-            run_one("note_checklist_restore", {"id": args["id"], "title": args["title"]}, timeout)
-            if old_items:
-                aok, _, aerr = _run_notes_bridge("note_checklist_apply", {"id": args["id"], "items": old_items}, timeout)
-                if not aok:
-                    return False, None, (reason + ", so the change was undone and the note's body was put back, "
-                                         "but its checklist items could not be (%s). "
-                                         "Read the note again before editing it." % aerr)
-            return False, None, reason + ", so the change was undone. Nothing was changed."
+            return _undo_note(args, old_items, reason, timeout)
 
         after, aerr2 = _bridge_attachments(args["id"], timeout)
         if aerr2 is not None or after is None:
@@ -524,11 +540,7 @@ def _note_update(args, timeout):
             return lost
         aok, _, aerr = _run_notes_bridge("note_checklist_apply", {"id": args["id"], "items": apply_items}, timeout)
         if not aok:
-            run_one("note_checklist_restore", {"id": args["id"], "title": args["title"]}, timeout)
-            if old_items:
-                _run_notes_bridge("note_checklist_apply", {"id": args["id"], "items": old_items}, timeout)
-            return False, None, ("the note's checklists could not be put back after the rewrite (%s), "
-                                  "so the change was undone. Nothing was changed." % aerr)
+            return _undo_note(args, old_items, "the note's checklists could not be put back after the rewrite (%s)" % _brief(aerr), timeout)
         # The hash covers the checklist state the bridge just wrote (new todo ids included), so
         # refresh it with a read; without one, the result simply carries no hash to trust.
         rok, rres, _ = _note_read({"id": args["id"], "format": "markdown"}, timeout)

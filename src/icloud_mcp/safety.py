@@ -35,6 +35,19 @@ _INVISIBLE = re.compile(
     "[­᠎​‪-‮⁠-⁤⁦-⁩﻿\U000e0000-\U000e007f]"
 )
 
+# What the approval pages spell out: the characters above, everything else Unicode treats as invisible, and control characters.
+# Joiners, direction marks and emoji selectors are ordinary only where the character before them can use one (Persian words,
+# Hebrew, a heart on fire). Anywhere else, one per letter of an ordinary sentence is enough to carry a password.
+_JOINING = "\u0590-\u08ff\u0900-\u0fff\u1000-\u109f\u1780-\u18af\ufb1d-\ufdff\ufe70-\ufefc"
+_EMOJI = "\u00a9\u00ae\u203c\u2049\u2122\u2139\u2190-\u2bff\u3030\u303d\u3297\u3299\U0001f000-\U0001faff"
+_UNSEEN = re.compile(
+    _INVISIBLE.pattern
+    + "|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2028\u2029\u2065\u206a-\u206f"
+      "\u2800\u3164\ufe00-\ufe0d\uffa0\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+    + f"|(?<![{_JOINING}])[\u200c\u200e\u200f]|(?<![{_JOINING}{_EMOJI}\ufe0f])\u200d"
+    + f"|(?<![{_EMOJI}])(?!(?<=[0-9#*])\ufe0f\u20e3)[\ufe0e\ufe0f]")
+
+
 def _has(*groups: tuple[str, ...]) -> Callable[[str], bool]:
     """A gate for one pattern: true when the lowercased text holds a keyword from every group. Each group lists literals the
     pattern cannot match without, so a false gate proves no match and the regex (which has no literal prefix) is skipped."""
@@ -75,6 +88,17 @@ _GATE_FOLD = {0x130: "i", 0x131: "i", 0x17F: "s"}
 def clean(value: str) -> str:
     """The text with invisible steering characters removed. ASCII text cannot hold one (isascii() is O(1) in CPython)."""
     return value if value.isascii() else _INVISIBLE.sub("", value)
+
+
+def reveal(value: Any) -> Any:
+    """The same text, or lists and dicts of it, with every character a reader cannot see written as its code point."""
+    if isinstance(value, str):
+        return _UNSEEN.sub(lambda m: "".join(f"\u27e8U+{ord(c):04X}\u27e9" for c in m[0]), value)
+    if isinstance(value, dict):
+        return {k: reveal(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(reveal(v) for v in value)
+    return value
 
 
 # ------------------------------------------------------------------------------------------- text a human reader cannot see

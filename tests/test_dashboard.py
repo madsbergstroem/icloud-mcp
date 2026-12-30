@@ -265,7 +265,7 @@ def test_client_source_only_trusts_forwarded_headers_from_non_public_peers():
 
     # privacy-ok: documentation-range and public DNS addresses, no one's address
     assert client_source(req("127.0.0.1", [("cf-connecting-ip", "203.0.113.9")])) == "203.0.113.9"
-    assert client_source(req("172.16.0.3", [("x-forwarded-for", "203.0.113.9, 10.0.0.1")])) == "203.0.113.9"   # privacy-ok: generic private-range test value
+    assert client_source(req("172.16.0.3", [("x-forwarded-for", "203.0.113.9, 10.0.0.1")]), "x-forwarded-for:2") == "203.0.113.9"   # privacy-ok: generic private-range test value
     assert client_source(req("1.1.1.1", [("cf-connecting-ip", "198.51.100.23")])) == "1.1.1.1"   # a public peer cannot spoof its source
     assert client_source(req("100.64.0.1")) == "100.64.0.1"     # the shared (tailnet-style) range counts as non-public too
 

@@ -308,7 +308,7 @@ def _safe_content(part: email.message.Message) -> str:
         payload = part.get_payload(decode=True) or b""
         try:
             return payload.decode(part.get_content_charset() or "utf-8", errors="replace")
-        except LookupError:
+        except (LookupError, ValueError):            # ValueError: a codec that cannot replace, such as idna
             return payload.decode("utf-8", errors="replace")
 
 
@@ -323,7 +323,10 @@ def html_to_text(html: str) -> str:
     h.ignore_images = True
     h.body_width = 0
     h.ignore_emphasis = False
-    return h.handle(html).strip()
+    try:
+        return h.handle(html).strip()
+    except Exception:  # noqa: BLE001 - html2text stops on some markup, such as <ol start>. The bare words, so the message can still be read
+        return html_lib.unescape(re.sub(r"<[^<>]*>", " ", html)).strip()
 
 
 def _html_head(html: str, chars: int | None) -> str:
@@ -367,10 +370,16 @@ def iter_attachment_parts(msg: EmailMessage) -> list[email.message.Message]:
         is_body_text = ctype in ("text/plain", "text/html") and disp != "attachment" and not part.get_filename()
         if is_body_text:
             continue
-        if ctype in ("multipart/alternative",):
-            continue
-        out.append(part)
+        out.append(part)                 # also a leaf that calls itself multipart/*: a real container was expanded above
     return out
+
+
+def unshown_text_parts(msg: EmailMessage) -> list[email.message.Message]:
+    """Text parts that are neither the body extract_bodies returns nor an attachment, such as a second inline text part. They
+    are sent like everything else, so the card has to show them."""
+    known = {id(p) for p in iter_attachment_parts(msg)}
+    known |= {id(p) for kind in ("plain", "html") if (p := msg.get_body(preferencelist=(kind,))) is not None}
+    return [p for p in _iter_leaf_parts(msg) if id(p) not in known]
 
 
 def attachment_bytes(part: email.message.Message) -> bytes:
@@ -441,6 +450,11 @@ def _add_html_alt(msg: EmailMessage, html: str) -> None:
     msg.add_alternative(html, subtype="html", cte="quoted-printable")
 
 
+_FILE_TYPE = re.compile(r"message/rfc822|(?!multipart/|message/)[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")
+# What a file's type may say about how to read it. Nothing else is passed on: the card shows the type alone.
+_FILE_PARAMETER = re.compile(r";\s*(charset|method)\s*=\s*\"?([a-z0-9][a-z0-9_.:+-]{0,39})\"?\s*(?=;|$)", re.I)
+
+
 def _attach(msg: EmailMessage, att: dict[str, Any], max_bytes: int) -> None:
     filename = att.get("filename") or "attachment"
     if att.get("_pending"):                        # a file the owner or an upload adds later (Mail._prepare_uploads)
@@ -458,21 +472,40 @@ def _attach(msg: EmailMessage, att: dict[str, Any], max_bytes: int) -> None:
         raise MailError(f"Attachment '{filename}': invalid base64 ({e}). Pass the file's bytes base64-encoded.") from e
     if len(data) > max_bytes:
         raise MailError(f"Attachment '{filename}' is {len(data)} bytes; the limit is {max_bytes} (MAX_ATTACHMENT_BYTES). Send a smaller file.")
-    ctype = att.get("content_type") or mimetypes.guess_type(filename)[0] or "application/octet-stream"
-    add_file(msg, data, ctype, filename)
+    declared = str(att.get("content_type") or mimetypes.guess_type(filename)[0] or "")
+    ctype, params = declared.partition(";")[0].strip().lower(), {k.lower(): v for k, v in _FILE_PARAMETER.findall(declared)}
+    # The caller names the type, but a file is never a container: labelled multipart/* or message/* it would be read as message
+    # structure, by the card and by the recipient's mail app, instead of as the attachment it is. An .eml goes out as the mail it is.
+    if not _FILE_TYPE.fullmatch(ctype):
+        ctype, params = "application/octet-stream", {}
+    add_file(msg, data, ctype, filename, params)
 
 
-def add_file(msg: EmailMessage, data: bytes, ctype: str, filename: str) -> None:
+def add_file(msg: EmailMessage, data: bytes, ctype: str, filename: str, params: dict[str, str] | None = None) -> None:
     """Attach a file's bytes as `ctype`. A message/rfc822 file (an .eml) is attached as the mail it is: RFC 2046 does not allow
     base64 for message/*, and add_attachment would write it so, which no reader can take apart again. Any other message/*
-    type goes out as application/octet-stream."""
+    type, and a multipart/* one, goes out as application/octet-stream: a file is never a container."""
     maintype, _, subtype = ctype.lower().partition("/")
     if maintype == "message":
         if subtype == "rfc822":
             msg.add_attachment(email.message_from_bytes(data, policy=policy.default), filename=filename)
             return
         maintype, subtype = "application", "octet-stream"
-    msg.add_attachment(data, maintype=maintype or "application", subtype=subtype or "octet-stream", filename=filename)
+    if maintype == "multipart":
+        maintype, subtype = "application", "octet-stream"
+    msg.add_attachment(data, maintype=maintype or "application", subtype=subtype or "octet-stream", filename=filename, params=params)
+
+
+def _carry_file(msg: EmailMessage, part: email.message.Message, max_bytes: int | None = None) -> None:
+    """Attach a file of another message as it is there: its bytes, name and type, and the charset without which text is misread."""
+    ctype, data = part.get_content_type(), attachment_bytes(part)
+    name = part.get_filename() or ("forwarded.eml" if ctype == "message/rfc822" else "attachment")
+    if max_bytes is not None and len(data) > max_bytes:
+        raise MailError(f"Attachment '{name}' is {len(data)} bytes; the limit is {max_bytes} (MAX_ATTACHMENT_BYTES). Send a smaller file.")
+    try:
+        add_file(msg, data, ctype, name, {k.lower(): v for k, v in _FILE_PARAMETER.findall(str(part.get("Content-Type", "")))})
+    except Exception:  # noqa: BLE001  -- a type the library cannot attach from bytes
+        msg.add_attachment(data, maintype="application", subtype="octet-stream", filename=name)
 
 
 def _placeholder_text(filename: str) -> bytes:
@@ -570,7 +603,9 @@ def build_message(
     max_attachment_bytes: int = 5 * 1024 * 1024,
     in_reply_to: str | None = None,
     references: str | None = None,
+    carry: list[email.message.Message] | None = None,
 ) -> EmailMessage:
+    """carry: attachments of another message (the draft being changed), taken over as they are."""
     msg = _new_message(sender=sender, to=to, cc=cc, bcc=bcc, subject=subject)
     if in_reply_to:
         msg["In-Reply-To"] = in_reply_to
@@ -579,6 +614,8 @@ def build_message(
     _set_text(msg, text + _sig_text(signature))
     if html is not None:
         _add_html_alt(msg, html + _sig_html(signature))
+    for part in carry or []:
+        _carry_file(msg, part, max_attachment_bytes)
     for att in attachments or []:
         _attach(msg, att, max_attachment_bytes)
     return msg
@@ -697,14 +734,7 @@ def build_forward(
         )
     if include_attachments:
         for part in iter_attachment_parts(original):
-            data = attachment_bytes(part)
-            ctype = part.get_content_type()
-            maintype, _, subtype = ctype.partition("/")
-            name = part.get_filename() or ("forwarded.eml" if ctype == "message/rfc822" else "attachment")
-            try:
-                add_file(msg, data, ctype, name)
-            except Exception:  # a type the library cannot attach from bytes
-                msg.add_attachment(data, maintype="application", subtype="octet-stream", filename=name)
+            _carry_file(msg, part)
     for att in attachments or []:
         _attach(msg, att, max_attachment_bytes)
     return msg
@@ -1993,6 +2023,8 @@ class MailService:
         from .gate.store import fingerprint
         try:
             params = self.params_of(msg, followup)
+            if not recipients_as_named(params):
+                raise MailError(RECIPIENTS_DIFFER)
             # a key names one saved draft, whatever Date or Message-ID it is given each time: asking again finds that mail (6a)
             got = self.external.submit(type_of_message(msg, followup), params, None, key=key,
                                        key_fingerprint=fingerprint({"key": key}) if key is not None else None)
@@ -2076,6 +2108,8 @@ class MailService:
         try:
             addrs = [a for field in ("to", "cc", "bcc") for _, a in parse_recipients(p.get(field) or "", field)]
             self._check_addresses(addrs, own)
+            if not recipients_as_named(p):
+                raise MailError(RECIPIENTS_DIFFER)
         except MailError as e:
             raise Rechecked("not_allowed", f"Not sent: {e}") from None
         return None
@@ -2091,11 +2125,16 @@ class MailService:
             msg = self.message_of(dict(p))
         except (MailError, ValueError) as e:                      # nothing left this server
             return Result("failed", f"Not sent: {e}")
+        except Exception as e:  # noqa: BLE001                    # nor here: the message could not even be put together
+            log.warning("A waiting mail could not be put together (%s)", type(e).__name__)
+            return Result("failed", "Not sent: the message could not be put together. Discard it and write it again.")
         if added := [x for x in iter_attachment_parts(msg) if x.get(ADDED_HEADER)]:
             for x in added:                               # what the owner approved, without the server's own bookkeeping
                 del x[ADDED_HEADER]
         raw = msg.as_bytes(policy=policy.SMTP)
         recipients = list(dict.fromkeys(a for _, a in parse_addrs([str(v) for h in ("To", "Cc", "Bcc") for v in msg.get_all(h, [])])))
+        if set(recipients) != set(mail_addresses(p)):     # the card named whom it goes to; nobody else may get it
+            return Result("failed", f"Not sent: {RECIPIENTS_DIFFER}")
         followup = p.get("followup")
         opened, sent = False, []
         try:
@@ -2586,9 +2625,10 @@ class MailService:
         # Read-write (still BODY.PEEK, so no flag changes): sending or replacing the draft then moves it without a second SELECT.
         raw, flags, _, uv = self._fetch_raw(c, folder, uid, readonly=False, uidvalidity=uidvalidity)
         is_draft = any((f.decode() if isinstance(f, bytes) else str(f)).lower() == "\\draft" for f in flags)
-        if folder != self.resolve_folder(c, "drafts") and not is_draft:
-            raise MailError(f"Message {uid} in '{folder}' is not a saved draft. Only drafts (folder Drafts) can be sent or changed "
-                            "this way; to send something new use mail_send_message.")
+        # The flag, not the folder: received mail can be moved into Drafts, and would then go out with a stranger's text and headers.
+        if not is_draft:
+            raise MailError(f"Message {uid} in '{folder}' is not a saved draft. Only messages a mail app or this server saved as a "
+                            "draft can be sent or changed this way; to send something new use mail_send_message.")
         return folder, email.message_from_bytes(raw, policy=policy.default), uv
 
     def send_draft(self, uid: int, *, folder: str = "Drafts", uidvalidity: int | None = None) -> dict[str, Any]:
@@ -2627,13 +2667,10 @@ class MailService:
                 text, htm, signature = old_text or (html_to_text(old_html) if old_html else ""), old_html, ""
             else:
                 text, htm, signature = (body if body is not None else ""), body_html, self.s.signature
-            if attachments is None:
-                attachments = [{"filename": p.get_filename() or "attachment", "content_type": p.get_content_type(),
-                                "content_base64": base64.b64encode(p.get_payload(decode=True) or b"").decode()}
-                               for p in iter_attachment_parts(old)]
             new = build_message(
                 sender=self.sender, to=to_p, cc=cc_p, bcc=bcc_p, subject=subject if subject is not None else str(old["Subject"] or ""),
                 text=text, html=htm, signature=signature, attachments=attachments, max_attachment_bytes=self.s.max_attachment_bytes,
+                carry=iter_attachment_parts(old) if attachments is None else None,
                 in_reply_to=str(old["In-Reply-To"]) if old["In-Reply-To"] else None,
                 references=str(old["References"]) if old["References"] else None,
             )
@@ -2775,6 +2812,64 @@ def mail_addresses(p: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(a for _, a in parse_addrs([str(p.get(f) or "") for f in ("to", "cc", "bcc") if p.get(f)])))
 
 
+RECIPIENTS_DIFFER = "It would also go to someone the card does not name. Discard it and write it again."
+
+
+def recipients_as_named(p: Mapping[str, Any]) -> bool:
+    """Whether the message reaches exactly the people the card names. It is sent to the addresses read from its headers once they
+    are written out, and a header can read differently then."""
+    from .gate.export_queue import mail_message
+    try:
+        head = email.message_from_bytes(mail_message({f: p.get(f) for f in ("to", "cc", "bcc")}, None), policy=policy.default)
+    except ValueError:
+        return False
+    return {a for _, a in parse_addrs([str(v) for h in ("To", "Cc", "Bcc") for v in head.get_all(h, [])])} == set(mail_addresses(p))
+
+
+HTML_PART_WARNING = ("This email also has an HTML part, and most mail apps show that part instead of the plain text. "
+                     "Read both before approving: they can say different things.")
+_ALSO_CHARS = 20_000               # a section of the card is cut here, with a line that says so
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= _ALSO_CHARS else text[:_ALSO_CHARS] + "\n\n[… cut here; the full message is sent]"
+
+
+def _also_of(svc: "MailService") -> Any:
+    def also(p: Mapping[str, Any]) -> list[tuple[str, str]]:
+        """What goes out besides the text the card shows: the HTML version as its visible text and as its source, so nothing in it
+        stays hidden, and any further text part."""
+        msg = svc.rest_of(p)
+        _, htm = extract_bodies(msg)
+        out = []
+        if htm:
+            out += [("HTML version, which most mail apps show", _cut(html_to_text(htm)) or "(no visible text)"),
+                    ("Source of the HTML version", _cut(htm))]
+        return out + [(f"Another text part ({part.get_content_type()})", _cut(_safe_content(part) or "")) for part in unshown_text_parts(msg)]
+    return also
+
+
+def _more_rows(svc: "MailService") -> Any:
+    def rows(p: Mapping[str, Any]) -> list[tuple[str, str]]:
+        return [("Replies go to", ", ".join(str(v) for v in svc.rest_of(p).get_all("Reply-To", [])))]
+    return rows
+
+
+def _warnings_of(svc: "MailService") -> Any:
+    def warnings(p: Mapping[str, Any]) -> list[str]:
+        msg = svc.rest_of(p)
+        return ([HTML_PART_WARNING] if extract_bodies(msg)[1] else []) + \
+            (["This email has a further text part. Read it below; it is sent too."] if unshown_text_parts(msg) else [])
+    return warnings
+
+
+def _confirm_of(svc: "MailService") -> Any:
+    def confirm(p: Mapping[str, Any]) -> str:
+        to = ", ".join(mail_addresses(p)) or "the recipients"
+        return f"It goes to {to}, with everything shown under the text as well." if _warnings_of(svc)(p) else ""
+    return confirm
+
+
 def _plain_lock(msg: EmailMessage) -> str:
     """Why the text of this mail cannot be edited here, or "" (the locks mail had before 6b)."""
     if msg.get_content_type() in ("multipart/signed", "multipart/encrypted"):
@@ -2789,8 +2884,14 @@ def _plain_lock(msg: EmailMessage) -> str:
 
 def _waits_for(svc: "MailService") -> Any:
     def why(p: Mapping[str, Any]) -> str:
-        """The block of a mail that still waits for a file: nothing is claimed while one is missing (6a)."""
-        waiting = pending_files(svc.rest_of(p))
+        """The block of a mail that still waits for a file: nothing is claimed while one is missing (6a). Also of one with a file
+        the card cannot list (one added under a container's type by an earlier version)."""
+        from .gate.export_queue import BLOB_HEADER
+        rest = svc.rest_of(p)
+        listed = {id(x) for x in iter_attachment_parts(rest)}
+        if any(x.get(BLOB_HEADER) and id(x) not in listed for x in rest.walk()):
+            return "Not sent: this message carries a file the card cannot show. Discard it and write it again."
+        waiting = pending_files(rest)
         return ("Not sent: this message still waits for " + ", ".join(w["filename"] for w in waiting) + ". Add the file first."
                 if waiting else "")
     return why
@@ -2885,12 +2986,23 @@ class MailFiles:
             asked = str(added) if added else part.get_filename() or "attachment"
             name = safe_filename(filename) or asked
             ctype = (content_type or "").split(";")[0].strip().lower()
-            if not re.fullmatch(r"[a-z0-9.+-]+/[a-z0-9.+-]+", ctype) or ctype in ("application/octet-stream", "application/x-www-form-urlencoded"):
-                ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            if not _FILE_TYPE.fullmatch(ctype) or ctype in ("application/octet-stream", "application/x-www-form-urlencoded"):
+                ctype = mimetypes.guess_type(name)[0] or ""
+                if not _FILE_TYPE.fullmatch(ctype):              # as in _attach: a file is never a container
+                    ctype = "application/octet-stream"
+            inner = email.message_from_bytes(data, policy=policy.default) if ctype == "message/rfc822" else None
+            try:
+                if inner is not None:
+                    inner.as_bytes(policy=policy.SMTP)
+            except Exception:  # noqa: BLE001                    # a mail too broken to be written again goes out as a plain file
+                inner, ctype = None, "application/octet-stream"
             maintype, _, subtype = ctype.partition("/")
             part.clear_content()
             del part[PENDING_HEADER], part[ADDED_HEADER], part[BLOB_HEADER]
-            part.set_content(data, maintype=maintype, subtype=subtype, disposition="attachment", filename=name)
+            if inner is not None:                                # as in add_file: a mail is attached as the mail it is
+                part.set_content(inner, disposition="attachment", filename=name)
+            else:
+                part.set_content(data, maintype=maintype, subtype=subtype, disposition="attachment", filename=name)
             part[ADDED_HEADER] = asked
             new = self._again(p, rest)
             return new, {"index": i, "filename": name, "size": len(data), "content_type": ctype, "asked": asked,
@@ -2944,6 +3056,7 @@ def action_type(type_id: str, svc: "MailService") -> Any:
         recipients=mail_addresses, subject_field="subject", subject=lambda p: p.get("subject") or "(no subject)",
         text_style="mail", note=_MAIL_NOTE, text_of=_text_of(svc), with_text=_with_text(svc), text_locked=_locked(svc),
         blocked=_waits_for(svc), blobs=_blobs, text_limit=svc.s.max_body_chars, standing_identity=standing_identity,
+        also=_also_of(svc), more_rows=_more_rows(svc), warnings=_warnings_of(svc), confirm_twice=_confirm_of(svc),
         edit_note=f"At most {svc.s.max_recipients} recipients." + (" A changed subject keeps the reply in its thread." if reply else ""))
 
 

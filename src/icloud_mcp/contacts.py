@@ -51,6 +51,10 @@ class ContactsError(Exception):
     transport = False       # the connection failed (timeout, dead socket), not the request: no rediscovery, no full download
 
 
+class ContactsRejected(ContactsError):
+    """The server answered that it did not do the write."""
+
+
 # ---------------------------------------------------------------------------
 # vCard parsing (3.0)
 # ---------------------------------------------------------------------------
@@ -112,8 +116,15 @@ def _clean_custom_label(v: str) -> str:
     return m.group(1).strip().lower() if m else v.strip()
 
 
+def _card_lines(text: str) -> list[str]:
+    """The unfolded lines of a card. Not str.splitlines: it also breaks at characters such as U+2028, which are ordinary text in
+    a vCard, so a note holding one followed by EMAIL: would turn into an address."""
+    lines = re.split(r"\r\n|\r|\n", re.sub(r"\r?\n[ \t]", "", text))
+    return lines if lines[-1] else lines[:-1]
+
+
 def parse_vcard(text: str) -> dict[str, Any] | None:
-    lines = re.sub(r"\r?\n[ \t]", "", text).splitlines()        # unfold
+    lines = _card_lines(text)
     props: list[tuple[str | None, str, str, str]] = []           # (group, NAME, params, value)
     labels: dict[str, str] = {}
     for line in lines:
@@ -294,7 +305,9 @@ def _card_warnings(c: dict[str, Any]) -> list[str]:
                         str(c.get("job_title") or ""), " ".join(labels))
 
 
-_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")          # every control character except the newline, which is escaped below
+# Every control character except the newline, which is escaped below, plus the Unicode line breaks: str.splitlines, which reads
+# cards back here, ends a line at those too, so one inside a name would start a property of the writer's choosing.
+_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029]")
 _EMAIL_OK = re.compile(r"^[^\s@<>,;\"]+@[^\s@<>,;\"]+\.[^\s@<>,;\"]+$")
 _BDAY_OK = re.compile(r"^(?:\d{4}-|--)\d{2}-\d{2}$")
 
@@ -388,7 +401,7 @@ def build_group_vcard(*, uid: str, name: str, members: list[str]) -> str:
 
 def _rewrite_group(raw: str, *, name: str, members: list[str]) -> str:
     """The group card with a new name and member list; every other line (from the Contacts app or elsewhere) is kept."""
-    lines = re.sub(r"\r?\n[ \t]", "", raw).splitlines()
+    lines = _card_lines(raw)
     drop = ("N", "FN", "X-ADDRESSBOOKSERVER-MEMBER")
     kept = [ln for ln in lines if (m := _LINE.match(ln)) is None or m["key"].strip().rpartition(".")[2].upper() not in drop]
     end = next(i for i in range(len(kept) - 1, -1, -1) if kept[i].strip().upper() == "END:VCARD")
@@ -415,7 +428,7 @@ def _append_vcard_items(raw: str, emails: list[str] | None = None, phones: list[
         if _digits(ph) and _digits(ph) not in have_phones:
             lines.append(_v_line("TEL", ph))
             added.append(ph)
-    unfolded = re.sub(r"\r?\n[ \t]", "", raw).splitlines()
+    unfolded = _card_lines(raw)
     try:
         at = next(i for i, line in enumerate(unfolded) if line.upper() == "END:VCARD")
     except StopIteration as e:
@@ -458,7 +471,7 @@ def _replace_vcard_fields(raw: str, **updates: Any) -> str:
     if "addresses" in wanted:
         generated.extend(_adr_lines(updates["addresses"], _free_item_number(raw)))
 
-    lines = re.sub(r"\r?\n[ \t]", "", raw).splitlines()
+    lines = _card_lines(raw)
     # A replaced property that sits in an Apple group (item3.EMAIL) takes the group's label lines with it (item3.X-ABLabel,
     # item3.X-ABADR), so no orphaned labels are left behind.
     dropped_groups = set()
@@ -540,6 +553,18 @@ class ContactsService:
             raise ContactsError(f"CardDAV {method} failed with HTTP {r.status_code}. Run icloud_check_health to see which service is failing.")
         return r
 
+    @contextlib.contextmanager
+    def _journaled(self, uid: str, addresses: list[str]) -> Iterator[None]:
+        """Around a write: remember the addresses, as they end up on the card, before it. When it lands but its answer is lost they
+        are on the card all the same; only when the server says it refused is the journal put back."""
+        before = agentlog.entry(self.s.data_dir, uid)
+        agentlog.record(self.s.data_dir, uid, [_CONTROL.sub("", a) for a in addresses])
+        try:
+            yield
+        except ContactsRejected:
+            agentlog.restore(self.s.data_dir, uid, before)
+            raise
+
     def _mutate(self, client: httpx.Client, method: str, url: str, *, data: str | None = None,
                 etag: str | None = None, create: bool = False) -> httpx.Response:
         """Perform a conditional CardDAV write, so a stale agent never silently overwrites another edit."""
@@ -554,7 +579,7 @@ class ContactsService:
         except httpx.HTTPError as e:
             raise ContactsError(f"CardDAV {method} request failed: {e}. Run icloud_check_health to see which service is failing.") from e
         if r.status_code == 401:
-            raise ContactsError("CardDAV authentication failed. Check ICLOUD_USERNAME and the app-specific password (or set CARDDAV_USERNAME). Run icloud_check_health to see which service is failing.")
+            raise ContactsRejected("CardDAV authentication failed. Check ICLOUD_USERNAME and the app-specific password (or set CARDDAV_USERNAME). Run icloud_check_health to see which service is failing.")
         if r.status_code == 412:
             if create and data:
                 try:
@@ -565,11 +590,11 @@ class ContactsService:
                         and (card := parse_vcard(stored.text)) and card["uid"] == requested["uid"]):
                     return r
             self._expire()
-            raise ContactsError("This contact changed since it was read. Search it again, review the latest version, then retry.")
+            raise ContactsRejected("This contact changed since it was read. Search it again, review the latest version, then retry.")
         if r.status_code in (404, 410):
             self._expire()          # changed or gone elsewhere: the next read checks the ctag and refetches (the write is not retried)
         if r.status_code >= 400:
-            raise ContactsError(f"CardDAV {method} failed with HTTP {r.status_code}. Run icloud_check_health to see which service is failing.")
+            raise (ContactsRejected if r.status_code < 500 else ContactsError)(f"CardDAV {method} failed with HTTP {r.status_code}. Run icloud_check_health to see which service is failing.")
         return r
 
     def _expire(self) -> None:
@@ -956,6 +981,10 @@ class ContactsService:
                addresses: list[dict[str, Any]] | None = None, request_id: str | None = None) -> dict[str, Any]:
         if request_id is not None and not (0 < len(request_id.strip()) <= 200):
             raise ContactsError("request_id must be 1 to 200 characters.")
+        addresses_given = [a for a in [*(emails or []), *(phones or [])] if a.strip()]
+        if addresses_given and not self.s.contacts_allow_email_changes:
+            raise ContactsError("Blocked: adding email addresses or phone numbers to contacts is disabled on this server "
+                                "(CONTACTS_ALLOW_EMAIL_CHANGES=false). Tell the owner the address so they can add it themselves.")
         uid = (str(uuid.uuid5(uuid.NAMESPACE_URL, f"icloud-mcp-contact:{self.s.username.lower()}:{request_id.strip()}"))
                if request_id else str(uuid.uuid4()))
         raw = build_vcard(uid=uid, name=name, given_name=given_name, family_name=family_name, nickname=nickname,
@@ -975,7 +1004,8 @@ class ContactsService:
                     # a retry of a create that already went through: never make a second contact
                     return {"created": False, "already_existed": True, "uid": uid, "name": card["name"],
                             "note": "A contact with this request_id was already created, so nothing new was added."}
-            response = self._mutate(client, "PUT", target, data=raw, create=True)
+            with self._journaled(uid, addresses_given):
+                response = self._mutate(client, "PUT", target, data=raw, create=True)
             if response.status_code == 412:
                 return {"created": False, "already_existed": True, "uid": uid, "name": parse_vcard(raw)["name"],
                         "note": "A contact with this request_id was already created, so nothing new was added."}
@@ -1016,8 +1046,8 @@ class ContactsService:
                 elif not added:
                     return {"updated": False, "uid": uid, "name": record["name"],
                             "note": "Everything given is already on this contact, so nothing was changed."}
-                response = self._mutate(client, "PUT", record["_href"], data=new_raw, etag=etag)
-                agentlog.record(self.s.data_dir, uid, changed_addresses)
+                with self._journaled(uid, changed_addresses):
+                    response = self._mutate(client, "PUT", record["_href"], data=new_raw, etag=etag)
                 card = parse_vcard(new_raw)
                 if card:
                     card.update(_href=record["_href"], _etag=response.headers.get("etag"), _book=record.get("_book"))

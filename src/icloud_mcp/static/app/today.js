@@ -282,6 +282,8 @@ class Item extends HTMLElement {
       ${long ? `<ion-button fill="clear" size="small" data-more>Show the whole message</ion-button>` : ""}
       ${quoted ? `<div class="body quoted" data-quoted hidden>${esc(quoted)}</div><ion-button fill="clear" size="small" data-quote>Show the quoted mail</ion-button>` : ""}
       ${ext && !own && !form && (!it.text_caption || !edit.allowed) ? "" : `<div class="capr"><span>${!own && it.text_caption ? "No description." : caption}</span><ion-button fill="clear" size="small" data-edit ${edit.allowed ? "" : "disabled"}>${form ? "Edit" : "Edit text"}</ion-button></div>`}
+      ${(it.also || []).map(([h, t], i) => `<div class="also"><h3>${esc(h)}</h3><div class="body${t.length > 900 ? " short" : ""}" data-also="${i}">${esc(t)}</div>
+        ${t.length > 900 ? `<ion-button fill="clear" size="small" data-also-more="${i}">Show all of it</ion-button>` : ""}</div>`).join("")}
       ${edit.allowed || (ext && !own) ? "" : `<div class="why" data-why>Edit text is not available: ${esc(edit.reason)}</div>`}
       ${more ? `<div class="rows2"><dl>${more}</dl></div>` : ""}</div>`;
   }
@@ -393,7 +395,7 @@ class Item extends HTMLElement {
         <ion-item ${f.preview ? `button detail="true" data-preview="${f.index}"` : `detail="false"`}>
           ${icon(f.content_type.startsWith("image/") ? "image-outline" : "document-outline")}
           <ion-label class="ion-text-wrap" style="margin-left:12px"><h2>${esc(f.filename)}${f.added && f.asked && f.asked !== f.filename ? tag("Other name", "warn") : ""}</h2>
-          <p class="num">${esc(size(f.size))}${f.added ? ` · added by you${f.asked && f.asked !== f.filename ? ` for ${esc(f.asked)}` : ""}` : it.by ? ` · from ${esc(it.by)}` : ""}</p>
+          <p class="num">${esc(f.content_type)} · ${esc(size(f.size))}${f.added ? ` · added by you${f.asked && f.asked !== f.filename ? ` for ${esc(f.asked)}` : ""}` : it.by ? ` · from ${esc(it.by)}` : ""}</p>
           ${f.added ? `<div style="display:flex;gap:4px;margin-top:4px"><ion-button size="small" fill="clear" data-replace="${f.index}">Replace</ion-button>
             <ion-button size="small" fill="clear" color="danger" data-remove="${f.index}">Remove</ion-button>
             <input type="file" hidden data-input="${f.index}"></div>` : ""}</ion-label></ion-item>`).join("")}</ion-list>`;
@@ -429,6 +431,9 @@ class Item extends HTMLElement {
   wire(id) {
     const $ = (s) => this.querySelector(s);
     $("[data-more]")?.addEventListener("click", (e) => { $("[data-text]").classList.remove("short"); e.target.remove(); });
+    this.querySelectorAll("[data-also-more]").forEach((b) => b.addEventListener("click", () => {
+      $(`[data-also="${b.dataset.alsoMore}"]`).classList.remove("short"); b.remove();
+    }));
     $("[data-quote]")?.addEventListener("click", (e) => { $("[data-quoted]").hidden = false; e.target.remove(); });
     $("[data-edit]")?.addEventListener("click", () => { this.mode = "edit"; this.result = null; this.render(); });
     $("[data-restore]")?.addEventListener("click", () => bringBack(this.key, this.it, (reload) => { if (reload) this.load(); }));

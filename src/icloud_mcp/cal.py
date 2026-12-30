@@ -1454,6 +1454,26 @@ class CalendarService:
                 **({"not_read": sorted(not_read), "warning": "These calendars could not be read, so their events are "
                      "missing from the export: " + ", ".join(sorted(not_read))} if not_read else {})}
 
+    @staticmethod
+    def _keep_local_parts(comp: icalendar.Component) -> int:
+        """Leave of an imported event's parts only what stays on the owner's devices; returns how many alarms went. EMAIL and
+        PROCEDURE alarms name an address or a program, a PARTICIPANT is a guest. Places and resources are plain details."""
+        kept, dropped = [], 0
+        for part in comp.subcomponents:
+            if part.name == "PARTICIPANT":
+                continue
+            if part.name == "VALARM":
+                if (_text(part, "action") or "").upper() not in ("DISPLAY", "AUDIO"):
+                    dropped += 1
+                    continue
+                for key in ("attendee", "attach"):       # an address to mail, or a sound file to fetch
+                    if key in part:
+                        del part[key]
+            part.subcomponents = []                      # whatever sits deeper would not be looked at
+            kept.append(part)
+        comp.subcomponents = kept
+        return dropped
+
     def import_events(self, ics_text: str, *, calendar: str | None = None, confirm: bool = False) -> dict[str, Any]:
         """Bring the events of an iCalendar file into one calendar, in two calls like every write that cannot be
         undone: the first call only previews (what would be created, what is already there), the second — with
@@ -1484,6 +1504,7 @@ class CalendarService:
                         "start": _iso(_dt(comp, "dtstart")), "end": _iso(_dt(comp, "dtend")),
                         "recurring": comp.get("rrule") is not None,
                         "guests_not_carried_over": len(_as_list(comp.get("attendee"))),
+                        "alarms_not_carried_over": self._keep_local_parts(comp),
                         "already_on_calendar": uid in existing}
                        for uid, comps in groups.items() for comp in comps]
             base = {"calendar": name, "events": preview, "count": len(preview),
@@ -2499,8 +2520,7 @@ def _events(p: Mapping[str, Any]) -> tuple[Any, list[Any]]:
 
 def description_of(p: Mapping[str, Any]) -> str:
     """The description the card shows: of the one event in `ics`; with more than one (an overridden occurrence), the series'."""
-    _, events = _events(p)
-    ev = events[0] if len(events) == 1 else next((e for e in events if "recurrence-id" not in e), events[0] if events else None)
+    ev = _master_of(_events(p)[1])
     return str(ev.get("description") or "") if ev is not None else ""
 
 
@@ -2515,6 +2535,97 @@ def with_description(p: Mapping[str, Any], text: str) -> dict[str, Any]:
     if text:
         ev.add("description", text)
     return {**p, "ics": parsed.to_ical().decode()}
+
+
+# Lines of an event that have a place on the card, or that only the calendar programs read; and the parameters they may carry
+# without a word for a reader in them.
+_ON_CARD = {"SUMMARY", "DTSTART", "DTEND", "DURATION", "LOCATION", "DESCRIPTION", "URL", "RRULE", "ATTENDEE", "ORGANIZER"}
+_TECHNICAL = {"BEGIN", "END", "UID", "DTSTAMP", "CREATED", "LAST-MODIFIED", "SEQUENCE", "TRANSP", "STATUS", "CLASS", "PRIORITY",
+              "RECURRENCE-ID", "EXDATE", "RDATE", "X-APPLE-TRAVEL-ADVISORY-BEHAVIOR", "X-APPLE-CREATOR-IDENTITY",
+              "X-APPLE-CREATOR-TEAM-IDENTITY"}
+_QUIET_PARAMS = {"TZID", "VALUE", "PARTSTAT", "ROLE", "RSVP", "CUTYPE", "LANGUAGE", "EMAIL", "SCHEDULE-AGENT", "SCHEDULE-STATUS",
+                 "SCHEDULE-FORCE-SEND", "CN"}
+_CALENDAR = {"PRODID", "VERSION", "CALSCALE", "METHOD"}
+_ALSO_CHARS = 20_000
+
+
+def _master_of(events: list[Any]) -> Any:
+    return events[0] if len(events) == 1 else next((e for e in events if "recurrence-id" not in e), events[0] if events else None)
+
+
+def _map_card(line: Any, location: str) -> bool:
+    """Whether this is Apple's map card of the place the card already names, and nothing more."""
+    name, params, value = line.parts()
+    words = " ".join(location.split())
+    return name.upper() == "X-APPLE-STRUCTURED-LOCATION" and (not value or re.fullmatch(r"geo:[-\d.,]+", value) is not None) and \
+        all(k.upper() in ("VALUE", "X-APPLE-RADIUS", "X-APPLE-REFERENCEFRAME", "X-APPLE-MAPKIT-HANDLE")
+            or k.upper() in ("X-ADDRESS", "X-TITLE") and " ".join(str(v).replace("\\n", " ").split()) in words for k, v in params.items())
+
+
+def _quiet(line: Any) -> bool:
+    """Whether a line's name and parameters say nothing a reader would take as text: a long display name does."""
+    name, params, _ = line.parts()
+    values = [(k.upper(), v if isinstance(v, str) else " ".join(map(str, v))) for k, v in params.items()]
+    return all(k in _QUIET_PARAMS and (k != "CN" or (len(v) <= 60 and "/" not in v)) for k, v in values)
+
+
+def also_of(p: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """What the guests get besides the rows and the description: comments, attachments, contacts, a changed occurrence with a text
+    of its own. As the lines of the object that is written, each unfolded; an ordinary event has none."""
+    from icalendar.parser import Contentlines
+    parsed, events = _events(p)
+    master, out = _master_of(events), []
+    parts, parsed.subcomponents = list(parsed.subcomponents), []
+
+    def collect(comp: Any, own: bool) -> None:
+        known = _TECHNICAL | (_ON_CARD if own else {"ATTENDEE", "ORGANIZER"} if comp.name == "VEVENT" else set())
+        known |= _CALENDAR if comp is parsed else set()
+        flat = comp.copy()
+        flat.subcomponents = []
+        seen: set[str] = set()
+        for line in Contentlines.from_ical(flat.to_ical()):
+            if not line:
+                continue
+            name = line.parts()[0].upper()
+            single = own and name in _ON_CARD - {"ATTENDEE"} and name in seen       # a second one has no row
+            seen.add(name)
+            if own and _map_card(line, _text(comp, "location") or ""):
+                continue
+            if name not in known or single or not _quiet(line):
+                out.append(str(line))
+        for child in comp.subcomponents:
+            if child.name == "VALARM" and str(child.get("action") or "").upper() in ("DISPLAY", "AUDIO") and "attendee" not in child:
+                continue                                              # a reminder on the owner's own devices
+            out.append(f"{child.name}:")
+            collect(child, False)
+
+    for ev in events:
+        if ev is not master:
+            out.append(f"Occurrence {_text(ev, 'recurrence-id') or _iso(getattr(ev.get('recurrence-id'), 'dt', None)) or ''}:")
+        collect(ev, ev is master)
+    collect(parsed, False)                                             # the calendar's own lines; its parts follow below
+    for comp in parts:
+        if comp.name not in ("VEVENT", "VTIMEZONE"):
+            out.append(f"{comp.name}:")
+            collect(comp, False)
+    text = "\n".join(out)
+    if len(text) > _ALSO_CHARS:
+        text = text[:_ALSO_CHARS] + "\n\n[… cut here; everything is saved]"
+    return [("Also in the event, as it is saved", text)] if text else []
+
+
+def _too_long(p: Mapping[str, Any]) -> str:
+    """The second question for an event the card cannot show in full."""
+    return "This event is too long to show in full, so guests may get text that is not on this card." \
+        if any(len(t) > _ALSO_CHARS for _, t in also_of(p)) else ""
+
+
+def more_rows(p: Mapping[str, Any]) -> list[tuple[str, str]]:
+    ev = _master_of(_events(p)[1])
+    if ev is None:
+        return []
+    rule = ev.get("rrule")
+    return [("Repeats", rule.to_ical().decode() if hasattr(rule, "to_ical") else str(rule or "")), ("Link", _text(ev, "url") or "")]
 
 
 def _locked(op: str) -> Any:
@@ -2549,7 +2660,8 @@ def action_type(op: str) -> Any:
         id=CALENDAR_TYPES[op], title=badge, badge=badge, approve_label=button, params_schema=SCHEMA,
         rows=(("When", "when"), ("Calendar", "calendar"), ("Where", "location")), text_field="ics", recipients=reached,
         subject=lambda p: p.get("summary") or "(no title)", note=note, text_caption="The description exactly as it will be saved.",
-        text_of=description_of, with_text=with_description, text_locked=_locked(op), standing_identity=standing_identity)
+        text_of=description_of, with_text=with_description, text_locked=_locked(op), standing_identity=standing_identity,
+        also=also_of, more_rows=more_rows, confirm_twice=_too_long, warnings=lambda p: [w] if (w := _too_long(p)) else [])
 
 
 class CalendarExecutor:

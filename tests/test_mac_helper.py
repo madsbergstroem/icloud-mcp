@@ -616,3 +616,39 @@ def test_a_read_without_a_bridge_keeps_exactly_the_old_result(monkeypatch):
     _fake_run_one(monkeypatch, {"note_read": (True, {"id": "n1", "text": "hi"}, None)})
     ok, result, _ = helper.run_op("note_read", {"id": "n1"})
     assert ok and result == {"id": "n1", "text": "hi"}
+
+
+@pytest.mark.parametrize("lost_attachment", [True, False])
+def test_an_update_whose_undo_fails_says_the_note_has_changed(monkeypatch, lost_attachment):
+    bridge = _FakeBridge(CK_PARAS, fail={"note_checklist_apply"}, attachments=ATT_ENTRIES)
+    updated = {"id": "n1", "title": "Shopping", "bridge_apply": [{"text": "bread", "done": False}],
+               "checklist_old": [{"text": "milk", "done": False}]}
+    _fake_run_one(monkeypatch, {"note_update": (True, updated, None), "note_checklist_restore": (False, None, "Notes is busy. Nothing was changed.")})
+
+    def answer(op, args, timeout=60):
+        if lost_attachment and op == "note_attachments" and [c for c in bridge.calls if c[0] == "note_attachments"]:
+            return True, {"attachments": ATT_ENTRIES[:1], "has_attachments": True}, None
+        return bridge(op, args, timeout)
+    monkeypatch.setattr(helper, "_run_notes_bridge", answer)
+    ok, _, error = helper.run_op("note_update", {"id": "n1", "title": "Shopping", "expected_hash": "abcd1234", "text": "- [ ] bread", "mode": "replace", "format": "markdown"})
+    assert not ok and "The note HAS changed" in error and "Notes is busy" in error and "note-backups" in error
+    assert "Nothing was changed" not in error
+
+
+def test_an_undo_that_loses_the_old_checklist_says_so(monkeypatch):
+    bridge = _FakeBridge(CK_PARAS, fail={"note_checklist_apply"})
+    updated = {"id": "n1", "title": "Shopping", "bridge_apply": [{"text": "bread", "done": False}],
+               "checklist_old": [{"text": "milk", "done": False}]}
+    _fake_run_one(monkeypatch, {"note_update": (True, updated, None), "note_checklist_restore": (True, {}, None)})
+    monkeypatch.setattr(helper, "_run_notes_bridge", bridge)
+    ok, _, error = helper.run_op("note_update", {"id": "n1", "title": "Shopping", "expected_hash": "abcd1234", "text": "- [ ] bread", "mode": "replace", "format": "markdown"})
+    assert not ok and "its checklist items could not be" in error and "Nothing was changed" not in error
+
+
+def test_a_long_error_does_not_push_the_state_of_the_note_out(monkeypatch):
+    updated = {"id": "n1", "title": "Shopping", "bridge_apply": [{"text": "bread", "done": False}]}
+    _fake_run_one(monkeypatch, {"note_update": (True, updated, None), "note_checklist_restore": (False, None, "y" * 900)})
+    bridge = _FakeBridge(CK_PARAS)
+    monkeypatch.setattr(helper, "_run_notes_bridge", lambda op, args, timeout=60: (False, None, "x" * 900) if op == "note_checklist_apply" else bridge(op, args, timeout))
+    _, _, error = helper.run_op("note_update", {"id": "n1", "title": "Shopping", "expected_hash": "abcd1234", "text": "- [ ] bread", "mode": "replace", "format": "markdown"})
+    assert error.startswith("The note HAS changed") and "note-backups" in error and len(error) <= 500

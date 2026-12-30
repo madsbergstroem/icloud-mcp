@@ -17,13 +17,14 @@ import json
 import re
 from datetime import date, datetime
 from email import policy
-from typing import Any
+from typing import Any, Iterator
 
 import icalendar
 
 from .mailparts import top_header
 
-_LD = re.compile(r"<script[^>]+type\s*=\s*[\"']application/ld\+json[\"'][^>]*>(.*?)</script>", re.I | re.S)
+_SCRIPT_OPEN, _SCRIPT_CLOSE = re.compile(r"<script\b", re.I), re.compile(r"</script\s*>", re.I)
+_LD_TYPE = re.compile(r"\btype\s*=\s*[\"']application/ld\+json[\"']", re.I)
 _KINDS = {
     "FlightReservation": "flight", "LodgingReservation": "hotel", "EventReservation": "event", "TrainReservation": "train",
     "BusReservation": "bus", "RentalCarReservation": "rental car", "FoodEstablishmentReservation": "restaurant",
@@ -168,16 +169,33 @@ def _key(item: dict[str, Any]) -> str:
     return json.dumps(item, sort_keys=True, default=str)
 
 
+def _ld_blocks(html: str) -> Iterator[str]:
+    """The text of each JSON-LD script. Reads forward only and stops at the first one that never closes: one pattern for the
+    whole element would search to the end of the message again from every unclosed tag, which takes minutes on a hostile one.
+    Other scripts need no closing tag, since some mail leaves it out."""
+    pos = 0
+    while (tag := _SCRIPT_OPEN.search(html, pos)) is not None:
+        pos = html.find(">", tag.end()) + 1
+        if not pos:
+            return
+        if _LD_TYPE.search(html, tag.end(), pos):
+            close = _SCRIPT_CLOSE.search(html, pos)
+            if close is None:
+                return
+            yield html[pos:close.start()]
+            pos = close.end()
+
+
 def from_json_ld(html: str) -> list[dict[str, Any]]:
     """Reservations from the JSON-LD blocks in an HTML part. Bounded: at most MAX_HTML characters are scanned and the walk
     stops at MAX_ITEMS, so a message built to be slow (thousands of unclosed script tags, tens of thousands of tiny
     reservations) costs a bounded amount of work."""
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for block in _LD.findall((html or "")[:MAX_HTML]):
+    for block in _ld_blocks((html or "")[:MAX_HTML]):
         try:
             doc = json.loads(block.strip())
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         for node in _walk(doc):
             if len(items) >= MAX_ITEMS:

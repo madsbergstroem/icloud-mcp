@@ -5,6 +5,19 @@ Update the Mac helper before the server whenever its version changes.
 
 ## Unreleased
 
+- **Security fixes from upstream 0.15.0 (fork).** Taken over without the new features of that release:
+  - The approval page shows everything a request sends: the HTML version of a mail and its source, other text parts, a different
+    reply address, the content type of each file, and an event's repeat rule and link. Hidden characters are made visible, and
+    such a request asks for a second confirmation. A mail whose recipients differ from the ones on the card is not sent.
+  - A file added to a waiting mail is always listed on the card, whatever type the upload claims (found in the review of this fork).
+  - `mail_send_draft` only sends a message that really is a draft, and changing a draft keeps its attachments.
+  - Switches that guard something (`APPROVAL_LOCKED`, `DASHBOARD_SETTINGS`, `IMAP_SECURITY`, `SMTP_SECURITY`, `CALDAV_AUTH` and
+    the on/off switches) stop the server at the start when their value is not understood, instead of falling back to the open setting.
+  - The sign-in lockout counts by the address your own proxy reports, no longer by one a caller can write into the header.
+    `CLIENT_IP_HEADER` names the header; `auto` suits Cloudflare Tunnel and one reverse proxy.
+  - `python-multipart` 0.0.37 (CVE-2026-149228).
+  - The Mac helper's undo fixes need the helper to be updated on the Mac as well.
+
 - **Based on upstream 0.14.1 (fork).** The fork now carries everything up to upstream release 0.14.1.
 
 - **An agent can be told how its requests ended (fork).** A client with MCP events can subscribe to `approval.status`: a request was

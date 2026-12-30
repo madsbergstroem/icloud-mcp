@@ -539,23 +539,49 @@ def _page(provider: OwnerOAuthProvider, pid: str, error: str = "", status: int =
     return HTMLResponse(body, status_code=status, headers=_HEADERS)
 
 
-def client_source(request: Request) -> str:
-    """The address a request came from, for the per-source sign-in lockout. The tunnel's client
+def _address(value: str) -> str:
+    """One key per caller from an address as a proxy writes it (some add the port), or "" when it is none. An IPv6 caller has a
+    whole /64 to pick addresses from, so the network counts and not the address."""
+    value = value.strip()
+    if m := re.fullmatch(r"\[([^\]]+)\](?::\d+)?|([\d.]+):\d+", value):
+        value = m[1] or m[2]
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return ""
+    if ip.version == 6:
+        return str(ip.ipv4_mapped or ipaddress.ip_network((ip, 64), strict=False))
+    return str(ip)
+
+
+def _forwarded_for(request: Request, proxies: int) -> str:
+    """The caller according to X-Forwarded-For. Each proxy adds the address it was called from at the end, and whatever comes
+    before the owner's own proxies' entries was written by the caller. Private addresses are not skipped: when the proxy itself
+    does not see the real caller, its entry is private and the one before it is the caller's invention."""
+    hops = [h for line in request.headers.getlist("x-forwarded-for") for h in line.split(",") if h.strip()]
+    return _address(hops[-min(proxies, len(hops))]) if hops else ""
+
+
+def client_source(request: Request, header: str = "auto") -> str:
+    """The address a request came from, for the per-source sign-in lockout. The proxy's client
     header names the real caller, but a header can be written by anyone, so it is only believed
     when the immediate peer is not a public address - which is every legitimate way in (the tunnel
     and local clients both arrive from loopback, a private network or the tailnet, never from a
     public peer). Reached directly from the internet, the peer itself is the source and the
-    headers are ignored."""
+    headers are ignored. `header` is CLIENT_IP_HEADER. "auto" prefers X-Forwarded-For, to which every
+    proxy adds: behind one other than Cloudflare's, CF-Connecting-IP is just something the caller wrote."""
     peer = request.client.host if request.client else ""
     try:
         trusted = not ipaddress.ip_address(peer).is_global
     except ValueError:
         trusted = False
-    if trusted:
-        forwarded = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        if forwarded:
-            return forwarded
-    return peer
+    name, _, proxies = header.partition(":")
+    forwarded = ""
+    if trusted and name in ("auto", "x-forwarded-for"):
+        forwarded = _forwarded_for(request, int(proxies or 1))
+    if trusted and (name == "cf-connecting-ip" or name == "auto" and "x-forwarded-for" not in request.headers):
+        forwarded = _address(request.headers.get("cf-connecting-ip", ""))
+    return forwarded or _address(peer) or peer
 
 
 def register_routes(mcp: Any, provider: OwnerOAuthProvider, settings: Settings) -> None:
@@ -594,7 +620,7 @@ def register_routes(mcp: Any, provider: OwnerOAuthProvider, settings: Settings) 
             url = provider.approve(pid)
             log.info("Owner approved a client through single sign-on")
             return RedirectResponse(url, status_code=302, headers=_HEADERS) if url else _page(provider, pid)
-        source = client_source(request)
+        source = client_source(request, settings.client_ip_header)
         if not provider.login_allowed(source):
             return _page(provider, pid, "Too many failed attempts. Try again in 15 minutes.", 429)
         supplied = str(form.get("password", ""))

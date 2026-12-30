@@ -1189,7 +1189,7 @@ def _register_tools(mcp: MCPServer, s: Settings, provider: OwnerOAuthProvider | 
                 """Send a draft already saved in Drafts exactly as it stands (its own recipients, subject, body and attachments), then move the draft to Trash.
 
                 Use when: the owner has reviewed a draft and says to send it. Not for editing it first (use mail_update_draft, then send the uid it returns), composing new mail (use mail_send_message), or answering a message (use mail_reply_to_message).
-                Parameters: uid and uidvalidity come from mail_search_messages(folder='Drafts') or from mail_update_draft's result; after an update the old uid is gone. Omit folder for Drafts; a message in any other folder must carry the \\Draft flag or it is refused. From, Date and Message-ID are filled in when the draft lacks them.
+                Parameters: uid and uidvalidity come from mail_search_messages(folder='Drafts') or from mail_update_draft's result; after an update the old uid is gone. Omit folder for Drafts. The message must carry the \\Draft flag, in Drafts too, or it is refused. From, Date and Message-ID are filled in when the draft lacks them.
                 Behavior:
                 - The same gates as mail_send_message: recipient cap, SEND_ALLOWLIST and owner approval (on by default).
                 - Under approval it is queued, NOT sent, and the draft stays in Drafts until the owner approves.
@@ -1331,7 +1331,7 @@ def _register_tools(mcp: MCPServer, s: Settings, provider: OwnerOAuthProvider | 
 
                 Use when: the owner wants edits to a draft before it goes out. Not for sending it (use mail_send_draft with the new uid), starting a new draft (use mail_send_message with draft=true), or changing mail already sent (not possible).
                 Parameters:
-                - uid and uidvalidity come from mail_search_messages(folder='Drafts'). Omit folder for Drafts; elsewhere the message must carry the \\Draft flag.
+                - uid and uidvalidity come from mail_search_messages(folder='Drafts'). Omit folder for Drafts. The message must carry the \\Draft flag, in Drafts too.
                 - Omitted to, cc, bcc and subject keep their values.
                 - Omit both body and body_html to keep the text. body alone replaces it and drops any old HTML part; body_html alone leaves the plain-text part empty, so pass both for a formatted draft. The signature is appended when either is given.
                 - attachments replaces every file; [] removes them all; omit it to keep them.
@@ -4181,8 +4181,6 @@ def main_local(s: Settings) -> None:
     import dataclasses
 
     changes: dict[str, Any] = {"local_mode": True}
-    if "DATA_DIR" not in os.environ:
-        changes["data_dir"] = str(Path.home() / ".icloud-mcp")
     if "BRIDGE_HOST" not in os.environ:
         changes["bridge_host"] = "127.0.0.1"         # helper and server share this computer
     s = dataclasses.replace(s, **changes)
@@ -4240,6 +4238,10 @@ def main(argv: list[str] | None = None) -> None:
     if args.store_password:
         store_password()
         return
+    if args.local and not os.environ.get("DATA_DIR", "").strip():
+        # Before the settings are read: settings.json and overrides.json in the data folder win over the environment, and the
+        # default ./data is whatever folder the client started this in, such as a cloned repository.
+        os.environ["DATA_DIR"] = str(Path.home() / ".icloud-mcp")
     s = Settings.from_env()
     if args.local:
         main_local(s)
@@ -4266,7 +4268,8 @@ def main(argv: list[str] | None = None) -> None:
         start_admin_listener(build_admin_app(s, mcp, provider, ensure_admin_token(s.data_dir)), s.admin_port)
         log.info("Admin API listening on 127.0.0.1:%s (loopback only; token in DATA_DIR/admin-token)", s.admin_port)
     start_warmup(mcp, s)
-    uvicorn.run(app, host=s.host, port=s.port, log_level="info", access_log=False)   # request lines carry query strings (a pending id rides in /login?p=...); the bridge and admin listeners keep theirs off too
+    # proxy_headers off: uvicorn would put an address from X-Forwarded-For in place of the peer, before client_source can judge either.
+    uvicorn.run(app, host=s.host, port=s.port, proxy_headers=False, log_level="info", access_log=False)   # request lines carry query strings (a pending id rides in /login?p=...); the bridge and admin listeners keep theirs off too
 
 
 if __name__ == "__main__":
