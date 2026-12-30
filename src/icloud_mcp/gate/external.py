@@ -135,7 +135,7 @@ class ExternalApprovals(ApprovalSource):
         # that cannot be approved yet, and tags after the values of rows
         ctx = context if reg.builtin and isinstance(context, Mapping) else {}
         warnings += [str(w) for w in ctx.get("warnings") or [] if str(w)]
-        confirm = confirm or str(ctx.get("confirm") or "").strip()
+        confirm = str(ctx.get("confirm") or "").strip() or confirm      # what was found out about this one before what holds for its type
         more, also, unread = self._besides(reg, params)
         rows += more
         if unread:

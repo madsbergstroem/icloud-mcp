@@ -2125,6 +2125,9 @@ class MailService:
             msg = self.message_of(dict(p))
         except (MailError, ValueError) as e:                      # nothing left this server
             return Result("failed", f"Not sent: {e}")
+        except Exception as e:  # noqa: BLE001                    # nor here: the message could not even be put together
+            log.warning("A waiting mail could not be put together (%s)", type(e).__name__)
+            return Result("failed", "Not sent: the message could not be put together. Discard it and write it again.")
         if added := [x for x in iter_attachment_parts(msg) if x.get(ADDED_HEADER)]:
             for x in added:                               # what the owner approved, without the server's own bookkeeping
                 del x[ADDED_HEADER]
@@ -2881,8 +2884,14 @@ def _plain_lock(msg: EmailMessage) -> str:
 
 def _waits_for(svc: "MailService") -> Any:
     def why(p: Mapping[str, Any]) -> str:
-        """The block of a mail that still waits for a file: nothing is claimed while one is missing (6a)."""
-        waiting = pending_files(svc.rest_of(p))
+        """The block of a mail that still waits for a file: nothing is claimed while one is missing (6a). Also of one with a file
+        the card cannot list (one added under a container's type by an earlier version)."""
+        from .gate.export_queue import BLOB_HEADER
+        rest = svc.rest_of(p)
+        listed = {id(x) for x in iter_attachment_parts(rest)}
+        if any(x.get(BLOB_HEADER) and id(x) not in listed for x in rest.walk()):
+            return "Not sent: this message carries a file the card cannot show. Discard it and write it again."
+        waiting = pending_files(rest)
         return ("Not sent: this message still waits for " + ", ".join(w["filename"] for w in waiting) + ". Add the file first."
                 if waiting else "")
     return why
@@ -2977,12 +2986,17 @@ class MailFiles:
             asked = str(added) if added else part.get_filename() or "attachment"
             name = safe_filename(filename) or asked
             ctype = (content_type or "").split(";")[0].strip().lower()
-            if not re.fullmatch(r"[a-z0-9.+-]+/[a-z0-9.+-]+", ctype) or ctype in ("application/octet-stream", "application/x-www-form-urlencoded"):
-                ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            if not _FILE_TYPE.fullmatch(ctype) or ctype in ("application/octet-stream", "application/x-www-form-urlencoded"):
+                ctype = mimetypes.guess_type(name)[0] or ""
+                if not _FILE_TYPE.fullmatch(ctype):              # as in _attach: a file is never a container
+                    ctype = "application/octet-stream"
             maintype, _, subtype = ctype.partition("/")
             part.clear_content()
             del part[PENDING_HEADER], part[ADDED_HEADER], part[BLOB_HEADER]
-            part.set_content(data, maintype=maintype, subtype=subtype, disposition="attachment", filename=name)
+            if ctype == "message/rfc822":                        # as in add_file: a mail is attached as the mail it is
+                part.set_content(email.message_from_bytes(data, policy=policy.default), disposition="attachment", filename=name)
+            else:
+                part.set_content(data, maintype=maintype, subtype=subtype, disposition="attachment", filename=name)
             part[ADDED_HEADER] = asked
             new = self._again(p, rest)
             return new, {"index": i, "filename": name, "size": len(data), "content_type": ctype, "asked": asked,

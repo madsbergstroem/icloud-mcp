@@ -287,3 +287,46 @@ async def test_a_token_prefix_names_the_server_in_the_upload_path(web):
         ok = await c.put(f"/files/{token_of(r)}", content=PDF)
         assert ok.status_code == 200 and ok.json()["still_waiting"] == []
 
+
+
+@pytest.mark.parametrize("declared, stored", [("message/partial", "application/pdf"), ("message/external-body", "application/pdf"),
+                                              ("message/delivery-status", "application/pdf"), ("multipart/mixed", "application/pdf"),
+                                              ("message/rfc822", "message/rfc822")])
+async def test_an_uploaded_file_is_on_the_card_whatever_type_it_claims(web, declared, stored):
+    app, mcp, _, sent = web()
+    r = ask(mcp)
+    data = b"Subject: inner\r\n\r\ninner text\r\n" if stored == "message/rfc822" else PDF
+    async with client(app) as c:
+        assert (await c.put(f"/files/{token_of(r)}", content=data, headers={"content-type": declared})).status_code == 200
+        token = await signed_in(c)
+        q = waiting_mail(mcp)[0]
+        it = await item(c, q.id)
+        assert [(f["filename"], f["content_type"]) for f in it["files"]] == [("Quote-2026.pdf", stored)] and "also" not in it
+        assert (await approve(c, token, q.id, it["sha"])).status_code == 200
+    out = email.message_from_bytes(sent[0][0].as_bytes(policy=policy.SMTP), policy=policy.default)
+    att, = out.iter_attachments()
+    assert att.get_content_type() == stored
+    assert att.get_content()["Subject"] == "inner" if stored == "message/rfc822" else att.get_content() == PDF
+
+
+def test_a_file_an_earlier_version_hid_keeps_the_mail_from_going_out(web):
+    _, mcp, _, _ = web()
+    ask(mcp)
+    svc, src = mail_of(mcp), mcp._icloud_dashboard.sources["external"]
+    reg, _, p = src._entry(waiting_mail(mcp)[0])
+    from icloud_mcp.gate.export_queue import BLOB_HEADER
+    rest = svc.rest_of(p)
+    part, = rest.iter_attachments()
+    for h in ("Content-Type", PENDING_HEADER):
+        del part[h]
+    part["Content-Type"], part[BLOB_HEADER] = "message/partial", svc._stage(b"hidden")
+    hidden = {**p, "message": rest.as_bytes(policy=policy.SMTP).decode("latin-1")}
+    assert "cannot show" in reg.action_type.blocked(hidden)
+
+
+def test_a_mail_that_cannot_be_put_together_counts_as_not_sent(web, monkeypatch):
+    _, mcp, _, sent = web()
+    svc = mail_of(mcp)
+    monkeypatch.setattr(svc, "message_of", lambda p: (_ for _ in ()).throw(AttributeError("policy")))
+    got = svc.deliver({"to": "anna@example.org"})
+    assert got.status == "failed" and got.line.startswith("Not sent") and sent == []

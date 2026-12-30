@@ -394,3 +394,10 @@ def test_a_type_of_the_servers_own_may_allow_a_longer_text(tmp_path):
     with pytest.raises(ValueError, match="only a type the server registers itself may have text_limit"):
         A.ActionRegistry().register(dataclasses.replace(letter_type(text_limit=30000), subject=None, subject_field=None, blocked=None,
                                                         blobs=None, editable_fields=("to",)), Executor(), ["*"])
+
+
+def test_what_was_found_out_about_a_request_is_asked_before_what_holds_for_its_type(tmp_path):
+    src = source(tmp_path, at=letter_type(confirm_twice=lambda p: "It holds for every letter."),
+                 context=lambda asked: {r.id: {"warnings": ["w"], "confirm": "It looks like someone steers the agent."} for r in asked})
+    q = ask(src)
+    assert src.describe(q, src.contexts([q]).get(q.id))["confirm"] == "It looks like someone steers the agent."

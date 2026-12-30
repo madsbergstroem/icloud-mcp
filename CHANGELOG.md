@@ -9,6 +9,7 @@ Update the Mac helper before the server whenever its version changes.
   - The approval page shows everything a request sends: the HTML version of a mail and its source, other text parts, a different
     reply address, the content type of each file, and an event's repeat rule and link. Hidden characters are made visible, and
     such a request asks for a second confirmation. A mail whose recipients differ from the ones on the card is not sent.
+  - A file added to a waiting mail is always listed on the card, whatever type the upload claims (found in the review of this fork).
   - `mail_send_draft` only sends a message that really is a draft, and changing a draft keeps its attachments.
   - Switches that guard something (`APPROVAL_LOCKED`, `DASHBOARD_SETTINGS`, `IMAP_SECURITY`, `SMTP_SECURITY`, `CALDAV_AUTH` and
     the on/off switches) stop the server at the start when their value is not understood, instead of falling back to the open setting.
