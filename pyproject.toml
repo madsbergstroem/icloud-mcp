@@ -31,6 +31,7 @@ dependencies = [
     "pyjwt[crypto]>=2.8",   # verifies Cloudflare Access tokens for the optional owner SSO on /outbox
     "jsonschema>=4.20",     # checks the parameters of an action type (actions.py); `mcp` already requires it
     "dnspython>=2.6",       # MX and SRV lookups when finding a provider's servers (discover.py); `caldav` already requires it
+    "python-multipart>=0.0.35",          # reads the forms of the owner's pages; older ones: CVE-2026-149228
 ]
 
 [project.optional-dependencies]
