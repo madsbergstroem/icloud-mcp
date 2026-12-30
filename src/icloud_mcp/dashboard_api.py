@@ -261,14 +261,14 @@ def register_api(mcp: Any, d: Any, provider: Any, s: Any, audit: Any, *, signed_
         password = str((body or {}).get("password", "")) if isinstance(body, dict) else ""
         if not d.password_login():
             return err("Sign-in with the owner password is turned off. Use your passkey.", 403)
-        source = client_source(request)              # counted per source address (upstream #146): a stranger guessing locks out only their own
+        source = client_source(request, s.client_ip_header)              # counted per source address (upstream #146): a stranger guessing locks out only their own
         if not provider.login_allowed(source):
             return err("Too many wrong passwords. Try again in 15 minutes" + (", or use your passkey." if d.passkeys.list() else "."), 429)
         if not hmac.compare_digest(password.encode(), s.owner_password.encode()):
             provider.record_failure(source)
             log.warning("Failed owner-password attempt on the dashboard")
             record_failure_line("signin.password", "Entered a wrong owner password",
-                                details={"from": request.client.host if request.client else ""})
+                                details={"from": source})
             return err("Incorrect password.", 401)
         token, rec = d.session(request)
         if rec is not None:
@@ -440,6 +440,7 @@ def register_api(mcp: Any, d: Any, provider: Any, s: Any, audit: Any, *, signed_
         out = {**summary(src, q, v), "rows": [[k, val] for k, val in v["rows"]], "text": v["text"], "notes": v["notes"],
                "warnings": v["warnings"], "needs_override": v["needs_override"], "sha": q.sha256,
                **({"text_style": v["text_style"]} if v.get("text_style") else {}), **({"confirm": v["confirm"]} if v.get("confirm") else {}),
+               **({"also": [[h, t] for h, t in v["also"]]} if v.get("also") else {}),
                **({"text_caption": v["text_caption"]} if v.get("text_caption") else {}),
                "approve_label": label_of(src, q), **({"approvable": False} if v.get("approvable") is False else {}),
                **({"held": v["held"]} if v.get("held") else {}), "files": [], "missing": [], "original": None,

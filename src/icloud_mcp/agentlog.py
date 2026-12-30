@@ -31,6 +31,16 @@ def _load(data_dir: str) -> dict[str, dict[str, float]]:
     return {uid: {a: t for a, t in items.items() if t >= cutoff} for uid, items in data.items() if isinstance(items, dict)}
 
 
+def _save(data_dir: str, data: dict[str, dict[str, float]]) -> None:
+    p = _path(data_dir)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({u: items for u, items in data.items() if items}, f)
+    os.replace(tmp, p)
+
+
 def record(data_dir: str, uid: str, addresses: list[str]) -> None:
     """Remember that an agent added these addresses (emails or phone numbers) to the contact `uid`."""
     if not addresses:
@@ -39,14 +49,18 @@ def record(data_dir: str, uid: str, addresses: list[str]) -> None:
         data = _load(data_dir)
         now = time.time()
         data.setdefault(uid, {}).update({a.strip().lower(): now for a in addresses if a and a.strip()})
-        data = {u: items for u, items in data.items() if items}
-        p = _path(data_dir)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            json.dump(data, f)
-        os.replace(tmp, p)
+        _save(data_dir, data)
+
+
+def entry(data_dir: str, uid: str) -> dict[str, float]:
+    """What is recorded for one contact, for restore() after a write that turned out not to happen."""
+    with _lock:
+        return _load(data_dir).get(uid, {})
+
+
+def restore(data_dir: str, uid: str, items: dict[str, float]) -> None:
+    with _lock:
+        _save(data_dir, {**_load(data_dir), uid: items})
 
 
 def agent_added(data_dir: str, uid: str) -> list[str]:

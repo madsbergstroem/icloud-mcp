@@ -165,6 +165,8 @@ ion-item.sel { --background: var(--active); }                          /* the op
 .msg .capr { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; margin-top: 10px; }
 .msg .capr ion-button { margin: -6px -8px -6px 0; font-size: 14px; flex: none; white-space: nowrap; }
 .footbar { background: var(--ground); border-top: 1px solid var(--border); }
+.msg .also h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 14px 0 0; }
+.msg .also .body { border-top: 0; padding-top: 4px; font-size: 14px; }
 .msg .why { color: var(--muted); font-size: 13.5px; margin-top: 8px; line-height: 1.45; }
 /* an action's other rows, under its text (the first row, who or what it reaches, stays above the text) */
 .msg .rows2 { border-top: 1px solid var(--rule); margin-top: 14px; padding-top: 12px; }

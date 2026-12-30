@@ -207,3 +207,30 @@ def test_the_helper_runs_drive_operations_through_the_fixed_script_with_a_time_b
     assert h.run_op("drive_read", {"path": "a.txt"}, timeout=60)[0] is True
     assert seen["args"] == {"path": "a.txt", "budget": 50}
     assert h.run_op("drive_read", {"path": "a.txt", "budget": 999}, timeout=60)[2].startswith("operation drive_read does not take")
+
+
+@pytest.mark.skipif(not shutil.which("textutil"), reason="textutil exists only on macOS")
+def test_reading_a_web_archive_contacts_nobody(drive):
+    import plistlib
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    asked = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        (drive[0] / "page.webarchive").write_bytes(plistlib.dumps({"WebMainResource": {
+            "WebResourceData": f"<html><body>Saved page<img src='{base}/seen.png'></body></html>".encode(), "WebResourceURL": f"{base}/",
+            "WebResourceMIMEType": "text/html", "WebResourceTextEncodingName": "UTF-8", "WebResourceFrameName": ""}}, fmt=plistlib.FMT_BINARY))
+        assert "Saved page" in ok(drive, "drive_read", {"path": "page.webarchive"})["text"]
+        server.shutdown()
+    assert asked == []

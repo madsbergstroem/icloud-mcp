@@ -23,6 +23,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..safety import reveal
 from . import actions as A
 from . import text as T
 from .status import Released
@@ -31,6 +32,10 @@ from . import store as S
 from .outbox import Outbox, OutboxFull, QueuedMessage
 
 log = logging.getLogger(__name__)
+
+HIDDEN_CHARACTERS_WARNING = ("This contains characters nobody can see, which can carry hidden text to whoever receives it. "
+                             "They are written out as \u27e8U+...\u27e9.")
+_NOT_SHOWN = "Not everything this request sends could be worked out, so something may be missing on this card."
 
 _UNCLEAR = "Not sure it went through. Nothing will be sent again; look on the other side first."
 
@@ -131,19 +136,55 @@ class ExternalApprovals(ApprovalSource):
         ctx = context if reg.builtin and isinstance(context, Mapping) else {}
         warnings += [str(w) for w in ctx.get("warnings") or [] if str(w)]
         confirm = confirm or str(ctx.get("confirm") or "").strip()
+        more, also, unread = self._besides(reg, params)
+        rows += more
+        if unread:
+            warnings.append(_NOT_SHOWN)
+            confirm = confirm or _NOT_SHOWN
+        text, label = self._text(at, params), ", ".join(str(p) for p in people if p)
+        # characters nobody can see are written out in everything the card shows of what goes out, and need a deliberate yes
+        hidden = [rows, also, text, label, subject]
+        shown = reveal(hidden)
+        rows, also, text, label, subject = shown
+        if shown != hidden or self._hidden_file_names(reg, params):
+            warnings.append(HIDDEN_CHARACTERS_WARNING)
+            confirm = confirm or "It contains characters nobody can see."
         blocked = self._blocked(reg, params)
         tags = self._row_tags(reg, params)
-        original = ctx.get("original") if isinstance(ctx.get("original"), Mapping) else None
-        return {"title": at.title, "badge": at.badge, "rows": rows, "label": ", ".join(str(p) for p in people if p),
-                "text": self._text(at, params),
+        original = reveal(dict(ctx["original"])) if isinstance(ctx.get("original"), Mapping) else None
+        return {"title": at.title, "badge": at.badge, "rows": rows, "label": label, "text": text, **({"also": also} if also else {}),
                 "notes": ([hold.text] if hold and hold.level == "note" else []) + notes,
                 "tags": self._call(at.tags, params, ""), "text_style": at.text_style, "log_to": reg.builtin,
                 **({"subject": subject} if subject else {}), **({"text_caption": at.text_caption} if at.text_caption else {}),
                 "warnings": warnings, "needs_override": bool(confirm), **({"confirm": confirm} if confirm else {}),
                 **({"blocked": blocked} if blocked else {}), **({"row_tags": tags} if tags else {}),
                 **({"edit_note": at.edit_note} if at.edit_note and reg.builtin else {}),
-                **({"original": dict(original)} if original else {}),
+                **({"original": original} if original else {}),
                 **({"held": hold.text} if hold and hold.level == "blocked" else {})}
+
+    @staticmethod
+    def _besides(reg: A.Registration, params: Mapping[str, Any]) -> tuple[list[tuple[str, str]], list[tuple[str, str]], bool]:
+        """What the type reads from inside the parameters: (further rows, sections under the text, whether either failed)."""
+        out: list[list[tuple[str, str]]] = []
+        failed = False
+        for fn in (reg.action_type.more_rows, reg.action_type.also):
+            try:
+                out.append([(str(k), str(v)) for k, v in fn(params) if str(v)] if fn is not None and reg.builtin else [])
+            except Exception as e:  # noqa: BLE001  -- the card still opens, says so, and approving asks once more
+                log.warning("A part of a %s request could not be read (%s)", reg.action_type.id, type(e).__name__)
+                out.append([])
+                failed = True
+        return out[0], out[1], failed
+
+    @staticmethod
+    def _hidden_file_names(reg: A.Registration, params: Mapping[str, Any]) -> bool:
+        if reg.files is None:
+            return False
+        try:
+            names = [str(f.get("filename") or "") for f in (*reg.files.listed(params), *reg.files.missing(params))]
+        except Exception:  # noqa: BLE001  -- files_of says what is wrong with the files
+            return False
+        return reveal(names) != names
 
     @staticmethod
     def _blocked(reg: A.Registration, params: Mapping[str, Any]) -> str:
@@ -418,7 +459,8 @@ class ExternalApprovals(ApprovalSource):
         if reg is None or reg.files is None:
             return None
         try:
-            return {"files": list(reg.files.listed(params)), "missing": list(reg.files.missing(params)), "max_bytes": reg.files.max_bytes}
+            return {"files": reveal(list(reg.files.listed(params))), "missing": reveal(list(reg.files.missing(params))),
+                    "max_bytes": reg.files.max_bytes}
         except Exception as e:  # noqa: BLE001  -- the card still opens; the block (blocked) keeps it from going out
             log.warning("The files of %s could not be listed (%s)", q.id, type(e).__name__)
             return {"files": [], "missing": [], "max_bytes": reg.files.max_bytes}

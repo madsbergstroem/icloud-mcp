@@ -148,10 +148,11 @@ def register_outbox_routes(mcp: Any, provider: OwnerOAuthProvider, settings: Set
             files = (external.files_of(q) or {}) if hasattr(external, "files_of") else {}
             atts = "".join(f"<li>{html.escape(str(f.get('filename')))} ({html.escape(str(f.get('content_type')))}, {f.get('size')} bytes)</li>"
                            for f in files.get("files") or [])
+            also = "".join(f"<h2>{html.escape(h)}</h2><pre>{html.escape(t)}</pre>" for h, t in v.get("also") or [])
             blocked = f'<p class="warn">{html.escape(v["blocked"])}</p>' if v.get("blocked") else ""
             parts.append(f"""<div class="card"><h2>{html.escape(head)}</h2><table>
 {rows}</table>{('<p class=warn>Attachments:</p><ul>' + atts + '</ul>') if atts else ''}{warn}{blocked}
-<pre>{html.escape(v['text'])}</pre><p class="muted">{html.escape(" ".join(v["notes"]))} Expires in about {mins} min. Approve only if you asked your agent for this.</p>{buttons}</div>""")
+<pre>{html.escape(v['text'])}</pre>{also}<p class="muted">{html.escape(" ".join(v["notes"]))} Expires in about {mins} min. Approve only if you asked your agent for this.</p>{buttons}</div>""")
         if not items:
             parts.append('<div class="card"><p>Nothing is waiting.</p></div>')
         return _page("Outgoing message approval", "".join(parts))
@@ -166,7 +167,7 @@ def register_outbox_routes(mcp: Any, provider: OwnerOAuthProvider, settings: Set
     @mcp.custom_route("/outbox", methods=["POST"])
     async def outbox_post(request: Request) -> Response:
         form = await request.form()
-        source = client_source(request)
+        source = client_source(request, settings.client_ip_header)
         if not provider.login_allowed(source):
             return login("Too many failed attempts. Try again in 15 minutes.", 429)
         if not hmac.compare_digest(str(form.get("password", "")).encode(), settings.owner_password.encode()):

@@ -168,6 +168,11 @@ class ActionType:
     # step_up: approving a request of this type needs a recent sign-in, as loosening a setting does (gate.trust)
     standing_identity: Callable[[Mapping[str, Any]], "Sequence[str] | None"] | None = None
     step_up: bool = False
+    # both optional and for a type the server registers itself: what goes out besides the text and has no row, as (heading, text)
+    # sections under the text (a mail's HTML version, properties of an event), and (label, value) rows read from inside the
+    # parameters (a mail's Reply-To). What cannot be worked out is said on the card and has to be confirmed
+    also: Callable[[Mapping[str, Any]], Sequence[tuple[str, str]]] | None = None
+    more_rows: Callable[[Mapping[str, Any]], Sequence[tuple[str, str]]] | None = None
 
     def __post_init__(self) -> None:
         if not ID_PATTERN.match(self.id or ""):
@@ -377,6 +382,7 @@ class ActionRegistry:
             raise ValueError(f"Action type {action_type.id}: only a type the server registers itself may have a subject.")
         own = {"subject_field": action_type.subject_field, "blocked": action_type.blocked, "row_tags": action_type.row_tags,
                "blobs": action_type.blobs, "people_rows": action_type.people_rows or None, "text_limit": action_type.text_limit or None, "recheck_owner_allowed": recheck_owner_allowed or None, "allows": allows, "files": files,
+               "also": action_type.also, "more_rows": action_type.more_rows,
                "context": context, "status_kind": status_kind, "standing_identity": action_type.standing_identity}
         if not builtin and (used := [k for k, v in own.items() if v is not None]):     # package 6b: the server's own types only
             raise ValueError(f"Action type {action_type.id}: only a type the server registers itself may have {used[0]}.")

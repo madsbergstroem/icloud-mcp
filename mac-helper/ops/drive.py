@@ -156,7 +156,7 @@ def extract_text(full, seconds=40):
             raise DriveError("could not read this PDF: " + p.stderr.decode("utf-8", "replace").strip()[:200])
         return p.stdout.decode("utf-8", "replace"), "pdf"
     if ext in TEXTUTIL:
-        p = run_tool(["/usr/bin/textutil", "-convert", "txt", "-stdout", full], seconds, "Converting the document")
+        p = run_tool(["/usr/bin/textutil", "-convert", "txt", "-noload", "-stdout", full], seconds, "Converting the document")
         if p.returncode != 0:
             raise DriveError("could not convert this document to text")
         return p.stdout.decode("utf-8", "replace"), ext.lstrip(".")

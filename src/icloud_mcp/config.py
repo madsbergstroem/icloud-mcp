@@ -335,6 +335,7 @@ class Settings:
     approval_locked: bool = False           # APPROVAL_LOCKED: refuse to start unless mail approval is on and the dashboard cannot turn it off
     owner_addresses: tuple[str, ...] = ()   # OWNER_ADDRESSES: more addresses that are the owner's (aliases), e.g. on invitations
     shortcuts_allow: tuple[str, ...] = ()   # SHORTCUTS_ALLOW: exact Shortcut names the assistant may run (the Mac keeps its own list too)
+    client_ip_header: str = "auto"  # CLIENT_IP_HEADER: which header names the caller for the sign-in lockout (see auth.client_source)
     admin_port: int = 0           # ADMIN_PORT: loopback-only admin API for the menu bar app (0 = off); never the tunnelled port
     owner_access_team: str = ""   # OWNER_ACCESS_TEAM_DOMAIN: Cloudflare Access team domain (e.g. myteam.cloudflareaccess.com)
     owner_access_aud: str = ""    # OWNER_ACCESS_AUD: AUD tag of the Access application in front of /outbox
@@ -489,6 +490,7 @@ class Settings:
             approval_locked=_bool("APPROVAL_LOCKED", False),
             owner_addresses=tuple(a.strip().lower() for a in _list("OWNER_ADDRESSES") if a.strip()),
             shortcuts_allow=tuple(n.strip() for n in _str("SHORTCUTS_ALLOW").split(";" if ";" in _str("SHORTCUTS_ALLOW") else ",") if n.strip()),
+            client_ip_header=_str("CLIENT_IP_HEADER", "auto").lower(),
             admin_port=max(0, _int("ADMIN_PORT", 0)),
             file_token_prefix=_str("FILE_TOKEN_PREFIX").lower(),
             overrides_active=tuple(OVERRIDABLE[k] for k in sorted(overrides)),
@@ -616,6 +618,8 @@ class Settings:
             raise SystemExit("MCP_PUBLIC_URL must be the public https:// URL of this server (no trailing path).")
         if len(self.owner_password) < 12:
             raise SystemExit("MCP_OWNER_PASSWORD must be set and at least 12 characters long.")
+        if not re.fullmatch(r"auto|cf-connecting-ip|x-forwarded-for(:[1-9])?|none", self.client_ip_header):
+            raise SystemExit("CLIENT_IP_HEADER must be auto, cf-connecting-ip, x-forwarded-for, x-forwarded-for:2 (two proxies) or none.")
         if self.admin_port and self.admin_port in (self.port, self.bridge_port):
             raise SystemExit("ADMIN_PORT must differ from MCP_PORT and BRIDGE_PORT: the admin API is never served on another port.")
         self._validate_bridge_and_areas()
